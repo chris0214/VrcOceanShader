@@ -1,0 +1,23 @@
+{
+  "name": "com.vrcwater.system",
+  "displayName": "VRCWater System (PC/PCVR Realistic Water)",
+  "version": "0.19.0",
+  "unity": "2022.3",
+  "description": "Open-source clean-room MIT photorealistic PC/PCVR water system for Unity Built-in Render Pipeline (BIRP) & VRChat SDK3 focused on Ultra-HD Ocean, Natural Lake & Still/Indoor Pool water: physical 3-lobe water BSDF with wind-aligned Cox-Munk glitter & steep-slope specular self-shadowing, unified waterline & underwater volume lock, bottom-up 512x512 underwater continuous-depth camera + 120Hz subsonic isotropic Hugo-Elias 2D pool wave simulation with forward-reaching swimming bow waves, lacy micro-foam & two-frame liquid-glass normals, true 3-cascade real-time TMA/Hasselmann FFT (A 237m + B 128²..1024² + C 9.3m) with hardware 8x anisotropic SampleGrad & 12/16 DX11 worst-case sampler budget, 16-layer synced Trochoidal/Stokes ocean waves, dual-layer foam/submerged bubbles & FlowMap advection, Hex anti-tiling, Beaufort 0-10 & 8 sea-state smooth morphing, 8 ocean styles (including Bioluminescent Coast), hybrid Terrain+Mesh coastline SDF baker & receding wet sand, coupled SWE wakes for lake/ocean, silent-by-default 3D spatial water audio framework ready for real studio WAV/OGG recordings, CutMask dry boat/submarine cabins, two-pass seamless AquariumSide glass waterline, hull-shadowed underwater God Rays, 3D marine dust motes, volumetric underwater spotlights, analytical-Jacobian multi-pontoon buoyancy, storm-proof player floating/swimming, and a clean 3-tab Creator Studio.",
+  "license": "MIT",
+  "keywords": [
+    "vrchat",
+    "water",
+    "ocean",
+    "fft",
+    "shader",
+    "birp",
+    "pcvr",
+    "udonsharp",
+    "fluid",
+    "volumetric"
+  ],
+  "vpmDependencies": {
+    "com.vrchat.worlds": ">=3.7.0"
+  }
+}

@@ -1,0 +1,12 @@
+# Changelog
+
+## v0.19.0 (2026-12-03)
+
+### Highlights
+- **3-Cascade Real-Time TMA / Hasselmann Ocean FFT**: Independent Cascade A (`128² @ 237m`), Cascade B (`128² / 256² / 512² / 1024² @ 46m`), and Cascade C (`128² @ 9.3m`) with Bouws TMA finite-depth dispersion and frequency-dependent directional spreading.
+- **16-Layer Customizable Trochoidal / Stokes Ocean Swells**: 2–16 configurable wave layers with sharpness control, 1:1 CPU/GPU synchronization, pre-cached wave invariants, and single-pass 2×2 Lagrangian Jacobian analytical `dh/dt` (~9–10× faster Udon buoyancy queries).
+- **Dual-Layer Ocean Foam & Optics**: Surface whitecaps with downwind advection, foam roughness and backlit scatter + submerged teal-green bubble layer under the reflection layer + dual-phase FlowMap advection + steep-slope specular self-shadowing + wind-aligned Cox-Munk glitter + horizon softening + top-down deep contrast.
+- **DX11 16-Sampler Safety, Wave Occlusion & Performance**: Shared samplers (`UNITY_DECLARE_TEX2D_NOSAMPLER`) and packed crest height cut worst-case Pass 1 VR SPI usage to `12/16` hardware DX11 samplers (17 textures) with hardware 8× anisotropic `SampleGrad` and full DXVK/Proton `pow` guards; unified `VRCWater_ComputeShoreContactDepth` prevents distant above-water land/islands behind foreground waves from collapsing shoreline fade alpha to zero while preserving crisp shallow-shore feathering.
+- **8 Ocean Styles & 8 Sea-State Presets**: Decoupled water styles (including `蓝眼泪海岸`) and smooth Beaufort 0–10 / 8 sea-state morphs with phase-safe `oceanSwellSpeed = 1.0`, zero lighting/skybox mutation, and `-92%` morph H0 GPU overhead.
+- **Clean Lightweight Studio & Material Inspector (Zero Demo Bloat)**: Redesigned `VRCWaterControlWindow` (`调参 / 创建 / 检查与导出` with 5 context-aware sub-tabs, equal-width preset grids, 1-click ocean/lake/pool creation directly in your own scene, `BeginChangeCheck` guards, Play-Mode live Udon VM sync, and automatic `M_OceanFFT.mat` snapshot/restore) and de-cluttered `VRCWaterSurfaceGUI` (`125/125` Shader↔GUI parity).
+- **Complete Indoor Pool, Lake, Underwater & Dry Cabin Suite**: 512² bottom-up continuous-depth 120Hz Hugo-Elias indoor pool interaction, VR stereo planar lake reflections, CutMask dry cabins, two-pass seamless AquariumSide glass windows, 14-step shadowed God Rays, 3D volumetric steam, storm-proof player buoyancy, and silent-by-default 3D spatial water audio framework.
