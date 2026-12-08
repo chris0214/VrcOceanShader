@@ -11,11 +11,12 @@
 ## 安装方式
 
 ### 方式一：导入 `.unitypackage`（推荐）
-从 Release 下载 **`VRCWaterSystem-v0.19.0.unitypackage`**（仅约 5 MB，零冗余 Demo 场景），直接拖入 Unity 工程即可使用。
+从 [Release 页面](https://github.com/chris0214/VrcOceanShader/releases) 下载 **`VRCWaterSystem-v0.19.0.unitypackage`**（约 5 MB，零冗余 Demo 场景），拖入 Unity 工程的 **Project** 面板或双击导入即可。
+> 提示：请下载 `.unitypackage` 文件，**不要**把 `Source code (.zip)` 直接拖进 Unity；如果 Windows 拖拽无反应，请在 Unity 顶部菜单点击 **`Assets -> Import Package -> Custom Package...`** 选择该文件导入。
 
 ### 方式二：源码 / VPM 包安装
 下载源码压缩包 **`VRCWaterSystem-v0.19.0-Source.zip`**（或克隆仓库）：
-- 解压到 `Assets/VRCWaterSystem/`，或直接作为本地 UPM/VPM 包放到 `Packages/com.vrcwater.system/`（已内置 `package.json`）。
+- 先解压再放入 `Assets/VRCWaterSystem/`，或直接作为本地 UPM/VPM 包放到 `Packages/com.vrcwater.system/`（已内置 `package.json`）。
 
 ---
 
