@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/License-MIT-38a169)](LICENSE)
 
 面向 **Unity 2022.3 LTS（Built-in Render Pipeline · Forward · Linear）+ VRChat Worlds SDK3 3.9.0 或更新版本（PC / PCVR · Single Pass Instanced）** 的开源写实水体系统。
-
+感谢龙娘GPT6.3Astra协助DEBUG
 
 ## v1.0.0 昼夜切换与升级
 
