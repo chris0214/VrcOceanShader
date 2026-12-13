@@ -651,22 +651,19 @@ namespace VRCWater.Editor
         private void RefreshSceneWetMaterials()
         {
             _sceneWetMats.Clear();
-            bool filterByRig = (_sceneRigs != null && _sceneRigs.Count > 1 && _waterRenderer != null);
-            Bounds rigBounds = filterByRig ? _waterRenderer.bounds : default;
-            if (filterByRig) rigBounds.Expand(new Vector3(12f, 8f, 12f));
-
+            if (_waterRenderer == null) return;
+            Material owner = _waterRenderer.sharedMaterial;
             MeshRenderer[] renderers = Object.FindObjectsOfType<MeshRenderer>(true);
             for (int i = 0; i < renderers.Length; i++)
             {
                 MeshRenderer mr = renderers[i];
                 if (mr == null) continue;
-                if (filterByRig && !rigBounds.Intersects(mr.bounds)) continue;
                 Material[] mats = mr.sharedMaterials;
                 if (mats == null) continue;
                 for (int j = 0; j < mats.Length; j++)
                 {
                     Material m = mats[j];
-                    if (m != null && m.shader != null && m.shader.name == "VRCWater/EnvironmentWetSurface" &&
+                    if (VRCWaterRigBuilder.OwnsWetMaterial(m, owner) &&
                         m.HasProperty("_WetBandHeight") && !_sceneWetMats.Contains(m))
                     {
                         _sceneWetMats.Add(m);
@@ -1174,6 +1171,7 @@ namespace VRCWater.Editor
                 DrawMatSlider(waterMat, "_ToneConvergence", "高光收敛", 0.0f, 1.0f, "BIRP Linear 空间高光柔和收敛，防止过曝发白");
                 EditorGUILayout.Space(3);
                 DrawMatSlider(waterMat, "_RefractionStrength", "折射强度", 0.0f, 3.5f, "水下斯涅尔定律折射偏移倍率");
+                DrawMatSlider(waterMat, "_NightAmbientFloor", "夜间环境光下限", 0f, 0.08f, "太阳落山时保留少量散射，设为 0 关闭");
                 DrawMatSlider(waterMat, "_ReflectionIntensity", "环境反射", 0.0f, 3.0f, "天空盒与反射探针的镜面反射倍率");
                 DrawMatSlider(waterMat, "_DirectSpecularIntensity", "太阳高光", 0.0f, 3.0f, "直射光在水面的高光强度");
                 EditorGUILayout.Space(3);
@@ -1206,7 +1204,7 @@ namespace VRCWater.Editor
         {
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUI.BeginChangeCheck();
-            bool nextOcean = EditorGUILayout.Toggle(new GUIContent("海洋波浪模式", "启用 3 级联实时 FFT 与 16 层多人同步涌浪"), oceanModeOn);
+            bool nextOcean = EditorGUILayout.Toggle(new GUIContent("海洋波浪模式", "启用 3 级联实时 FFT 与 16 层与浮力联动的涌浪"), oceanModeOn);
             if (EditorGUI.EndChangeCheck())
             {
                 Undo.RecordObject(waterMat, "Toggle Ocean Mode");
@@ -1221,6 +1219,13 @@ namespace VRCWater.Editor
                     if (nextOcean) underMat.EnableKeyword("_USE_OCEAN_MODE");
                     else underMat.DisableKeyword("_USE_OCEAN_MODE");
                     EditorUtility.SetDirty(underMat);
+                }
+                if (_waterZone != null)
+                    MutateUdonProxy(_waterZone, () => { _waterZone.waterMode = nextOcean ? 3 : 0; });
+                if (_oceanCtrl != null && _oceanCtrl.gameObject.activeSelf != nextOcean)
+                {
+                    Undo.RecordObject(_oceanCtrl.gameObject, "Toggle Ocean Simulation");
+                    _oceanCtrl.gameObject.SetActive(nextOcean);
                 }
                 if (!nextOcean && !EditorApplication.isPlaying)
                 {
@@ -2583,10 +2588,21 @@ namespace VRCWater.Editor
                 doc.isLinearColorSpace ? "Linear 色彩空间正常" : "当前为 Gamma，水色和高光会偏白失真",
                 "切到 Linear", () => { PlayerSettings.colorSpace = ColorSpace.Linear; });
 
-            bool depthOk = doc.hasRealtimeShadowDirLight && doc.mainCamDepthEnabled;
+            bool depthRequested = activeRig != null && activeRig.waterZone != null
+                && activeRig.waterZone.isActiveAndEnabled && activeRig.waterZone.requestScreenDepth;
+            bool depthOk = depthRequested || doc.hasRealtimeShadowDirLight || doc.mainCamDepthEnabled;
             DrawDoctorRow("场景深度图支持", depthOk,
-                depthOk ? "实时阴影方向光就绪，深度图正常输出" : "缺少开启阴影的方向光，水底折射与水深会失效",
-                "自动补齐", () => { VRCWaterRigBuilder.FixSceneDepthSupport(); });
+                depthRequested ? "水域启动时会请求玩家相机深度，请在 VRChat 中检查双眼水深"
+                : depthOk ? "检测到相机或阴影灯配置，客户端深度仍需实测" : "缺少深度来源，将使用材质的备用水深",
+                "补齐深度", () => {
+                    if (activeRig != null && activeRig.waterZone != null)
+                    {
+                        Undo.RecordObject(activeRig.waterZone, "Request VRChat Camera Depth");
+                        activeRig.waterZone.requestScreenDepth = true;
+                        VRCWaterAssetLibrary.SyncUdonProxyToBacking(activeRig.waterZone);
+                    }
+                    else VRCWaterRigBuilder.FixSceneDepthSupport();
+                });
 
             DrawDoctorRow("环境反射探针", doc.hasReflectionProbe,
                 doc.hasReflectionProbe ? "场景反射探针就绪" : "缺少反射探针，暗处水面反射易发黑",

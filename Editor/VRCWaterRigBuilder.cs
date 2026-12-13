@@ -783,6 +783,11 @@ namespace VRCWater.Editor
                     underMR.shadowCastingMode = ShadowCastingMode.Off;
                     underMR.receiveShadows = false;
                     rig.underwaterRenderer = underMR;
+                    if (rig.fluxController != null)
+                    {
+                        rig.fluxController.underwaterMaterial = underMat;
+                        EditorUtility.SetDirty(rig.fluxController);
+                    }
                     if (rig.oceanController != null)
                     {
                         rig.oceanController.oceanUnderwaterVolumeTransform = underGO.transform;
@@ -873,6 +878,8 @@ namespace VRCWater.Editor
                     false);
             }
 
+            if (rig.waterZone != null && rig.spatialAudio == null)
+                VRCWaterAudioLibrary.RefreshDryCabinCutMaskBindings(root.transform, null, rig.swimController);
             VRCWaterAssetLibrary.SyncUdonProxyToBacking(rig.waterZone);
             VRCWaterAssetLibrary.SyncUdonProxyToBacking(rig.oceanController);
             VRCWaterAssetLibrary.SyncUdonProxyToBacking(rig.fluxController);
@@ -1290,6 +1297,20 @@ namespace VRCWater.Editor
             SceneView.RepaintAll();
         }
 
+        // The water material GUID persists when a scene is renamed or a rig is reparented.
+        // Untagged legacy surfaces can be assigned explicitly with the existing Wet Surface tool.
+        private static string WaterOwner(Material water)
+        {
+            return water == null ? "" : AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(water));
+        }
+
+        internal static bool OwnsWetMaterial(Material wet, Material water)
+        {
+            if (wet == null || wet.shader == null || wet.shader.name != "VRCWater/EnvironmentWetSurface") return false;
+            string owner = wet.GetTag("VRCWaterOwner", false, "");
+            return !string.IsNullOrEmpty(owner) && owner == WaterOwner(water);
+        }
+
         public static void SyncEnvironmentWetSurfacesFromOcean(DiscoveredWaterRig rig, Material waterMat)
         {
             if (waterMat == null) return;
@@ -1301,24 +1322,18 @@ namespace VRCWater.Editor
             float surfInt = waterMat.HasProperty("_OceanSurfIntensity") ? waterMat.GetFloat("_OceanSurfIntensity") : 1.15f;
             float swash = waterMat.HasProperty("_OceanSwashRunup") ? waterMat.GetFloat("_OceanSwashRunup") : 4.6f;
 
-            List<DiscoveredWaterRig> allRigs = FindAllWaterRigsInScene();
-            bool filterByRig = (allRigs != null && allRigs.Count > 1 && rig != null && rig.waterRenderer != null);
-            Bounds rigBounds = filterByRig ? rig.waterRenderer.bounds : default;
-            if (filterByRig) rigBounds.Expand(new Vector3(32f, 16f, 32f));
-
             var seen = new HashSet<Material>();
             MeshRenderer[] renderers = Object.FindObjectsOfType<MeshRenderer>(true);
             for (int i = 0; i < renderers.Length; i++)
             {
                 MeshRenderer mr = renderers[i];
                 if (mr == null) continue;
-                if (filterByRig && !rigBounds.Intersects(mr.bounds)) continue;
                 Material[] mats = mr.sharedMaterials;
                 if (mats == null) continue;
                 for (int j = 0; j < mats.Length; j++)
                 {
                     Material m = mats[j];
-                    if (m == null || m.shader == null || m.shader.name != "VRCWater/EnvironmentWetSurface" || !seen.Add(m)) continue;
+                    if (!OwnsWetMaterial(m, waterMat) || !seen.Add(m)) continue;
                     Undo.RecordObject(m, "Sync EnvironmentWetSurface From Ocean");
                     if (m.HasProperty("_OceanWetSwellAmplitude")) m.SetFloat("_OceanWetSwellAmplitude", swA);
                     if (m.HasProperty("_OceanWetSwellLength")) m.SetFloat("_OceanWetSwellLength", swL);
@@ -1501,12 +1516,13 @@ namespace VRCWater.Editor
                 rig.waterZone.defaultWaterLevel = waterY;
                 rig.waterZone.surfaceTransform = rig.waterRenderer.transform;
                 float tScale = waterMat.HasProperty("_WaveTimeScale") ? waterMat.GetFloat("_WaveTimeScale") : 1.0f;
+                rig.waterZone.waveTimeScale = tScale > 1e-4f ? tScale : 1f;
                 if (waterMat.HasProperty("_SwellAmplitude")) rig.waterZone.swellAmplitude = waterMat.GetFloat("_SwellAmplitude");
                 if (waterMat.HasProperty("_SwellScale")) rig.waterZone.swellScale = waterMat.GetFloat("_SwellScale");
-                if (waterMat.HasProperty("_SwellSpeed")) rig.waterZone.swellSpeed = waterMat.GetFloat("_SwellSpeed") * tScale;
+                if (waterMat.HasProperty("_SwellSpeed")) rig.waterZone.swellSpeed = tScale > 1e-4f ? waterMat.GetFloat("_SwellSpeed") : 0f;
                 if (waterMat.HasProperty("_MicroVertexAmplitude")) rig.waterZone.microWaveAmplitude = waterMat.GetFloat("_MicroVertexAmplitude");
                 if (waterMat.HasProperty("_MicroRippleScale")) rig.waterZone.microRippleScale = waterMat.GetFloat("_MicroRippleScale");
-                if (waterMat.HasProperty("_MicroRippleSpeed")) rig.waterZone.microRippleSpeed = waterMat.GetFloat("_MicroRippleSpeed") * tScale;
+                if (waterMat.HasProperty("_MicroRippleSpeed")) rig.waterZone.microRippleSpeed = tScale > 1e-4f ? waterMat.GetFloat("_MicroRippleSpeed") : 0f;
                 if (waterMat.HasProperty("_OceanSwellAmplitude")) rig.waterZone.oceanSwellAmplitude = waterMat.GetFloat("_OceanSwellAmplitude");
                 if (waterMat.HasProperty("_OceanSwellLength")) rig.waterZone.oceanSwellLength = waterMat.GetFloat("_OceanSwellLength");
                 if (waterMat.HasProperty("_OceanSwellSteepness")) rig.waterZone.oceanSwellSteepness = waterMat.GetFloat("_OceanSwellSteepness");
@@ -1538,6 +1554,8 @@ namespace VRCWater.Editor
                 Undo.RecordObject(rig.fluxController, "Sync FluxController");
                 rig.fluxController.waterSurfaceY = waterY;
                 rig.fluxController.waterSurfaceTransform = rig.waterRenderer.transform;
+                rig.fluxController.underwaterMaterial = rig.underwaterRenderer != null
+                    ? rig.underwaterRenderer.sharedMaterial : null;
                 bool isLargeBody = Mathf.Max(sizeX, sizeZ) > 20.0f;
                 if (!rig.fluxController.enableDualLayerNested && !isLargeBody)
                 {
@@ -1701,7 +1719,16 @@ namespace VRCWater.Editor
                 // Auto-create 4 corner pontoons if none assigned
                 if (buoy.pontoons == null || buoy.pontoons.Length == 0)
                 {
-                    Vector3 localExt = go.transform.InverseTransformVector(b.extents);
+                    // Transform the local box itself. World AABB extents are not a direction.
+                    Bounds source = rend != null ? rend.localBounds : b;
+                    Matrix4x4 toBody = go.transform.worldToLocalMatrix * (rend != null ? rend.localToWorldMatrix : Matrix4x4.identity);
+                    Vector3 center = toBody.MultiplyPoint3x4(source.center);
+                    Vector3 localExt = Vector3.zero;
+                    for (int axis = 0; axis < 3; axis++)
+                    {
+                        Vector3 edge = toBody.GetColumn(axis);
+                        localExt += new Vector3(Mathf.Abs(edge.x), Mathf.Abs(edge.y), Mathf.Abs(edge.z)) * source.extents[axis];
+                    }
                     float hx = Mathf.Max(0.08f, Mathf.Abs(localExt.x) * 0.72f);
                     float hz = Mathf.Max(0.08f, Mathf.Abs(localExt.z) * 0.72f);
                     float ly = -Mathf.Abs(localExt.y) * 0.35f;
@@ -1716,7 +1743,7 @@ namespace VRCWater.Editor
                         GameObject pGO = new GameObject("VRCWater_Pontoon_" + p);
                         Undo.RegisterCreatedObjectUndo(pGO, "Create Buoyancy Pontoon");
                         pGO.transform.SetParent(go.transform, false);
-                        pGO.transform.localPosition = offsets[p];
+                        pGO.transform.localPosition = center + offsets[p];
                         pts[p] = pGO.transform;
                     }
                     buoy.pontoons = pts;
@@ -1780,6 +1807,14 @@ namespace VRCWater.Editor
                     {
                         if (oldMat.shader == wetShader)
                         {
+                            if (rigWaterMat != null && !OwnsWetMaterial(oldMat, rigWaterMat))
+                            {
+                                Undo.RecordObject(mr, "Assign Water Owner");
+                                oldMat = new Material(oldMat);
+                                AssetDatabase.CreateAsset(oldMat, AssetDatabase.GenerateUniqueAssetPath(folder + "/M_Wet_Assigned.mat"));
+                                mr.sharedMaterial = oldMat;
+                                oldMat.SetOverrideTag("VRCWaterOwner", WaterOwner(rigWaterMat));
+                            }
                             Undo.RecordObject(oldMat, "Update Wet WaterLevel");
                             oldMat.SetFloat("_WaterLevel", waterLevel);
                             oldMat.SetFloat("_UseGlobalWaterLevel", 0.0f);
@@ -1796,6 +1831,7 @@ namespace VRCWater.Editor
                     string matPath = AssetDatabase.GenerateUniqueAssetPath(
                         folder + "/M_Wet_" + VRCWaterAssetLibrary.SanitizeAssetName(oldMat.name) + ".mat");
                     Material wetMat = new Material(wetShader);
+                    wetMat.SetOverrideTag("VRCWaterOwner", WaterOwner(rigWaterMat));
                     if (oldMat.HasProperty("_MainTex"))
                     {
                         wetMat.SetTexture("_MainTex", oldMat.GetTexture("_MainTex"));
@@ -1851,7 +1887,7 @@ namespace VRCWater.Editor
             }
 
             Camera mainCam = Camera.main;
-            st.mainCamDepthEnabled = (mainCam == null) || ((mainCam.depthTextureMode & DepthTextureMode.Depth) != 0);
+            st.mainCamDepthEnabled = (mainCam != null) && ((mainCam.depthTextureMode & DepthTextureMode.Depth) != 0);
 
             ReflectionProbe[] probes = Object.FindObjectsOfType<ReflectionProbe>(true);
             st.hasReflectionProbe = (probes != null && probes.Length > 0);
@@ -1905,7 +1941,7 @@ namespace VRCWater.Editor
             l.intensity = 0.0001f;
             l.shadows = LightShadows.Hard;
             l.shadowStrength = 0f;
-            l.cullingMask = 0; // Zero shadow-caster draw calls, forces _CameraDepthTexture on ALL VRChat cameras!
+            l.cullingMask = 0; // Legacy hint for material-only scenes. Confirm actual depth in the client.
 
             Camera mainCam = Camera.main;
             if (mainCam != null)
@@ -2164,6 +2200,14 @@ namespace VRCWater.Editor
             }
         }
 
+        // Generated grids reserve extra culling space. Rebuild only from local vertices.
+        private static Vector2 GridSize(Mesh mesh, bool planar)
+        {
+            var points = mesh.vertices;
+            Vector3 span = points[points.Length - 1] - points[0];
+            return new Vector2(Mathf.Abs(span.x), Mathf.Abs(planar ? span.y : span.z));
+        }
+
         public static void ApplyQualityTierToRig(DiscoveredWaterRig rig, int qualityTier, bool rebuildProceduralMesh = false)
         {
             ApplyQualityTierToRig(rig, qualityTier <= 0 ? WaterQualityTier.Performance : WaterQualityTier.High, rebuildProceduralMesh);
@@ -2246,11 +2290,12 @@ namespace VRCWater.Editor
                         }
                         else if (meshPath.StartsWith(VRCWaterAssetLibrary.InstancesRoot + "/"))
                         {
-                            Bounds b = rig.waterRenderer.bounds;
+                            if (!mf.sharedMesh.isReadable || mf.sharedMesh.vertexCount < 4) return;
                             bool usePlanar = rig.waterRenderer.GetComponent<VRCMirrorReflection>() != null;
+                            Vector2 extent = GridSize(mf.sharedMesh, usePlanar);
                             Mesh rebuilt = usePlanar
-                                ? VRCWaterAssetLibrary.CreatePlanarMirrorWaterMesh(meshPath, Mathf.Max(0.5f, b.size.x), Mathf.Max(0.5f, b.size.z), rig.fluxController != null, qualityTier)
-                                : VRCWaterAssetLibrary.CreateSubdividedWaterMesh(meshPath, Mathf.Max(0.5f, b.size.x), Mathf.Max(0.5f, b.size.z), rig.fluxController != null, qualityTier);
+                                ? VRCWaterAssetLibrary.CreatePlanarMirrorWaterMesh(meshPath, extent.x, extent.y, rig.fluxController != null, qualityTier)
+                                : VRCWaterAssetLibrary.CreateSubdividedWaterMesh(meshPath, extent.x, extent.y, rig.fluxController != null, qualityTier);
                             if (rebuilt != null)
                             {
                                 Undo.RecordObject(mf, "Rebuild Water Mesh Tier");
@@ -2277,11 +2322,12 @@ namespace VRCWater.Editor
                                 candidate = AssetDatabase.LoadAssetAtPath<Mesh>(perfPath);
                                 if (candidate == null && rig.waterZone != null && !isOceanRig)
                                 {
-                                    Bounds b = rig.waterRenderer.bounds;
+                                    if (!mf.sharedMesh.isReadable || mf.sharedMesh.vertexCount < 4) return;
                                     bool usePlanar = rig.waterRenderer.GetComponent<VRCMirrorReflection>() != null;
+                                    Vector2 extent = GridSize(mf.sharedMesh, usePlanar);
                                     candidate = usePlanar
-                                        ? VRCWaterAssetLibrary.CreatePlanarMirrorWaterMesh(perfPath, Mathf.Max(0.5f, b.size.x), Mathf.Max(0.5f, b.size.z), rig.fluxController != null, WaterQualityTier.Performance)
-                                        : VRCWaterAssetLibrary.CreateSubdividedWaterMesh(perfPath, Mathf.Max(0.5f, b.size.x), Mathf.Max(0.5f, b.size.z), rig.fluxController != null, WaterQualityTier.Performance);
+                                        ? VRCWaterAssetLibrary.CreatePlanarMirrorWaterMesh(perfPath, extent.x, extent.y, rig.fluxController != null, WaterQualityTier.Performance)
+                                        : VRCWaterAssetLibrary.CreateSubdividedWaterMesh(perfPath, extent.x, extent.y, rig.fluxController != null, WaterQualityTier.Performance);
                                 }
                             }
                             else
@@ -2300,11 +2346,12 @@ namespace VRCWater.Editor
                                 if (candidate == null && rig.waterZone != null && !isOceanRig)
                                 {
                                     string highPath = dir + "/" + baseStem + "_High" + ext;
-                                    Bounds b = rig.waterRenderer.bounds;
+                                    if (!mf.sharedMesh.isReadable || mf.sharedMesh.vertexCount < 4) return;
                                     bool usePlanar = rig.waterRenderer.GetComponent<VRCMirrorReflection>() != null;
+                                    Vector2 extent = GridSize(mf.sharedMesh, usePlanar);
                                     candidate = usePlanar
-                                        ? VRCWaterAssetLibrary.CreatePlanarMirrorWaterMesh(highPath, Mathf.Max(0.5f, b.size.x), Mathf.Max(0.5f, b.size.z), rig.fluxController != null, WaterQualityTier.High)
-                                        : VRCWaterAssetLibrary.CreateSubdividedWaterMesh(highPath, Mathf.Max(0.5f, b.size.x), Mathf.Max(0.5f, b.size.z), rig.fluxController != null, WaterQualityTier.High);
+                                        ? VRCWaterAssetLibrary.CreatePlanarMirrorWaterMesh(highPath, extent.x, extent.y, rig.fluxController != null, WaterQualityTier.High)
+                                        : VRCWaterAssetLibrary.CreateSubdividedWaterMesh(highPath, extent.x, extent.y, rig.fluxController != null, WaterQualityTier.High);
                                 }
                             }
 

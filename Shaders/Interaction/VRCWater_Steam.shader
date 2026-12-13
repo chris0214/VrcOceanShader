@@ -396,7 +396,7 @@ Shader "VRCWater/HotWaterSteam"
 
                 // Precompute lighting constants once per pixel
                 float3 sunDir = VRCWater_SafeLightDir(_WorldSpaceLightPos0.xyz);
-                float3 sunCol = _LightColor0.rgb;
+                float3 sunCol = _LightColor0.rgb * VRCWater_SunHorizonGate(sunDir);
                 float3 skyAmbient = max(float3(0.20, 0.25, 0.32), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
 
                 float cosTheta = dot(rayDir, sunDir);

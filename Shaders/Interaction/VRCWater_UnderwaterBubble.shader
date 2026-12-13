@@ -134,7 +134,7 @@ Shader "VRCWater/UnderwaterBubble"
 
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
                 float3 L = VRCWater_SafeLightDir(UnityWorldSpaceLightDir(i.worldPos));
-                float3 sunCol = _LightColor0.rgb;
+                float3 sunCol = _LightColor0.rgb * VRCWater_SunHorizonGate(L);
                 float3 ambient = max(float3(0.08, 0.14, 0.20), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
 
                 float zBub = sqrt(max(1.0 - r2, 0.0));

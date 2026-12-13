@@ -151,7 +151,7 @@ float3 VRCWater_EvaluateCaustics(
         // (Single-exit structure avoids FXC warning X4000 on [branch] with early return)
         float3 finalCaustics = float3(0.0, 0.0, 0.0);
         UNITY_BRANCH
-        if (depthEnvelope > 1e-4 && _CausticsIntensity > 1e-4)
+        if (depthEnvelope > 1e-4 && _CausticsIntensity > 1e-4 && dot(lightColor, lightColor) > 0.0)
         {
             float t = time * _CausticsSpeed;
             float scale = max(_CausticsScale, 0.1);

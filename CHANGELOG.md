@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.0 (2026-12-13)
+
+- Keep visible water when scene depth is missing or incorrectly reports a surface in front of the lake. Water zones request screen depth independently of sunlight. Added optional night scattering and per-eye planar reflection checks.
+- Bind interaction and FFT inputs to each standard rig's materials. Maintain temporal swell phase during sea-state changes. Crossfade foam details at flow wrap and correct underwater spotlight scattering.
+- Keep mesh size and swell speed consistent after quality changes and bounds alignment. Tie wet materials to their source water. Share dry cabin shape checks across movement, audio and interaction.
+- Check that all six Udon programs load after compilation. Requires VRChat Worlds SDK 3.9.0 or newer. Tested with Unity 2022.3.22f1 and Worlds 3.10.6.
+- PCVR client validation and multiplayer testing remain pending.
+
 ## v0.19.0 (2026-12-03)
 
 ### Highlights

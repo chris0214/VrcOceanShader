@@ -863,8 +863,9 @@ namespace VRCWater.Editor
             for (int i = 0; i < allRenderers.Length; i++)
             {
                 Material m = allRenderers[i].sharedMaterial;
-                if (m != null && m.shader != null && m.shader.name == "VRCWater/EnvironmentWetSurface")
+                if (VRCWaterRigBuilder.OwnsWetMaterial(m, waterMat))
                 {
+                    Undo.RecordObject(m, "Bind Wet Coastline");
                     if (m.HasProperty("_OceanCoastSDFTex")) m.SetTexture("_OceanCoastSDFTex", res.coastSdfTexture);
                     if (m.HasProperty("_OceanCoastBounds")) m.SetVector("_OceanCoastBounds", res.coastBounds);
                     if (waterMat.HasProperty("_OceanSwellAmplitude") && m.HasProperty("_OceanWetSwellAmplitude"))
@@ -1006,16 +1007,6 @@ namespace VRCWater.Editor
                 return;
             }
 
-            // Fallback: sync any active CoastalWetSand overlay in scene if rigRoot had no direct child
-            MeshRenderer[] all = Object.FindObjectsOfType<MeshRenderer>();
-            for (int i = 0; i < all.Length; i++)
-            {
-                Material m = all[i].sharedMaterial;
-                if (m != null && m.shader != null && m.shader.name == VRCWaterAssetLibrary.CoastalWetSandShaderName)
-                {
-                    ApplySurfaceParamsToWetSandMat(m, waterMat);
-                }
-            }
         }
 
         /// <summary>

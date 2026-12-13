@@ -131,19 +131,7 @@ namespace VRCWater.Udon
 
         public bool IsPointInDryCabin(Vector3 worldPos)
         {
-            if (dryCabinVolumes == null) return false;
-            int count = dryCabinVolumes.Length;
-            for (int i = 0; i < count; i++)
-            {
-                Transform t = dryCabinVolumes[i];
-                if (t == null || !t.gameObject.activeInHierarchy) continue;
-                Vector3 lp = t.InverseTransformPoint(worldPos);
-                if (Mathf.Abs(lp.x) <= 0.50f && Mathf.Abs(lp.y) <= 0.50f && Mathf.Abs(lp.z) <= 0.50f)
-                {
-                    return true;
-                }
-            }
-            return false;
+            return waterZone != null && waterZone.InDryVolume(worldPos, dryCabinVolumes);
         }
 
         public void ReportContinuousMotion(Vector3 waterlineWorldPos, float limbOrBodySpeed, float submersionMeters)

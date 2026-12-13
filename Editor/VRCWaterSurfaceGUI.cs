@@ -56,7 +56,7 @@ namespace VRCWater.Editor
             {
                 EditorGUI.indentLevel++;
                 DrawProp(materialEditor, props, "_QualityTier", "画质分级", "0 = 性能档，1 = 高清档");
-                DrawProp(materialEditor, props, "_UseSceneDepth", "使用场景深度图", "室内场景需开启主光阴影以输出深度图");
+                DrawProp(materialEditor, props, "_UseSceneDepth", "使用场景深度图", "水域可在启动时请求玩家相机深度。关闭后使用备用水深。");
                 DrawProp(materialEditor, props, "_AbsorptionColor", "透射水色", "纯水 1 米透射光谱（红快、绿中、蓝慢）");
                 DrawProp(materialEditor, props, "_AbsorptionDensity", "水体吸收", "越低越清澈，越高越深沉");
                 DrawProp(materialEditor, props, "_ScatterColor", "体散射色", "水体内部浑浊散射颜色");
@@ -75,7 +75,7 @@ namespace VRCWater.Editor
             if (_foldOcean)
             {
                 EditorGUI.indentLevel++;
-                DrawProp(materialEditor, props, "_UseOceanMode", "启用海洋模式", "启用 3 级联实时 FFT、16 层同步涌浪与海岸破浪");
+                DrawProp(materialEditor, props, "_UseOceanMode", "启用海洋模式", "启用 3 级联实时 FFT、16 层与浮力联动的涌浪与海岸破浪");
                 if (mat != null && mat.GetFloat("_UseOceanMode") > 0.5f)
                 {
                     DrawProp(materialEditor, props, "_OceanWaveLayers", "海浪层数", "2~16 层多向涌浪，同步驱动多人浮力");
@@ -134,7 +134,8 @@ namespace VRCWater.Editor
                 DrawProp(materialEditor, props, "_SpecularAntiAliasing", "VR 高光抗闪烁");
                 DrawProp(materialEditor, props, "_FresnelF0", "菲涅尔 F0", "纯水物理基准 0.02");
                 DrawProp(materialEditor, props, "_FresnelPower", "菲涅尔指数", "标准 Schlick 为 5.0");
-                DrawProp(materialEditor, props, "_ReflectionIntensity", "环境反射强度");
+                DrawProp(materialEditor, props, "_NightAmbientFloor", "夜间环境光下限", "只补充夜间散射，设为 0 关闭");
+            DrawProp(materialEditor, props, "_ReflectionIntensity", "环境反射强度");
                 DrawProp(materialEditor, props, "_DirectSpecularIntensity", "直射高光强度");
                 EditorGUI.indentLevel--;
             }

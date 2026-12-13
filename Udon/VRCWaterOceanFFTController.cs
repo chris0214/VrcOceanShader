@@ -151,6 +151,8 @@ namespace VRCWater.Udon
         private int _idMatSwellLen;
         private int _idMatSwellSteep;
         private int _idMatSwellSpeed;
+        private int _idPhaseOffset;
+        private float _phaseOffset;
         private int _idMatCrestSharp;
         private int _idMatFftBlend;
         private int _idMatWhitecap;
@@ -258,6 +260,7 @@ namespace VRCWater.Udon
             _idMatSwellAmp = VRCShader.PropertyToID("_OceanSwellAmplitude");
             _idMatSwellLen = VRCShader.PropertyToID("_OceanSwellLength");
             _idMatSwellSteep = VRCShader.PropertyToID("_OceanSwellSteepness");
+            _idPhaseOffset = VRCShader.PropertyToID("_OceanPhaseOffset");
             _idMatSwellSpeed = VRCShader.PropertyToID("_OceanSwellSpeed");
             _idMatCrestSharp = VRCShader.PropertyToID("_OceanCrestSharpness");
             _idMatFftBlend = VRCShader.PropertyToID("_OceanFFTBlend");
@@ -336,6 +339,7 @@ namespace VRCWater.Udon
             EnsurePropertyIds();
             EnsureLegacyDefaults();
             ReconcileInitialZoneAndMaterial();
+            SetPhaseOffset(0f);
             _h0Built = false;
             _foamCleared = false;
             _foamToggle = false;
@@ -568,6 +572,7 @@ namespace VRCWater.Udon
                 foamThreshold = targetFoamThresh;
                 crossSwellStrength = targetCrossSwell;
                 swellCoherence = targetCoherence;
+                PreserveSwellPhase(targetSwellLen, targetSwellSpeed);
                 if (waterZone != null)
                 {
                     SyncActiveWaveLayersToZone();
@@ -689,6 +694,7 @@ namespace VRCWater.Udon
             float curTrough = Mathf.Lerp(_mStartSurfTrough, _mTargetSurfTrough, s);
             float curSwash  = Mathf.Lerp(_mStartSwash, _mTargetSwash, s);
             float curSlick  = Mathf.Lerp(_mStartSlick, _mTargetSlick, s);
+            PreserveSwellPhase(curSwellL, curSpd);
 
             if (waterZone != null)
             {
@@ -713,6 +719,27 @@ namespace VRCWater.Udon
             {
                 _morphActive = false;
             }
+        }
+
+        private void SetPhaseOffset(float offset)
+        {
+            _phaseOffset = offset;
+            if (waterZone != null) waterZone.oceanPhaseOffset = offset;
+            if (oceanSurfaceMaterial != null) oceanSurfaceMaterial.SetFloat(_idPhaseOffset, offset);
+            if (oceanUnderwaterMaterial != null) oceanUnderwaterMaterial.SetFloat(_idPhaseOffset, offset);
+        }
+
+        // All layers share omega proportional to 1/sqrt(baseLength). Preserve
+        // their temporal phase at the instant speed or wavelength changes.
+        private void PreserveSwellPhase(float nextLength, float nextSpeed)
+        {
+            if (waterZone == null && oceanSurfaceMaterial == null) return;
+            float length = waterZone != null ? waterZone.oceanSwellLength : oceanSurfaceMaterial.GetFloat(_idMatSwellLen);
+            float speed = waterZone != null ? waterZone.oceanSwellSpeed : oceanSurfaceMaterial.GetFloat(_idMatSwellSpeed);
+            if (speed == nextSpeed && length == nextLength) return;
+            float t = Time.timeSinceLevelLoad;
+            float ratio = Mathf.Sqrt(Mathf.Max(nextLength, 4f) / Mathf.Max(length, 4f));
+            SetPhaseOffset((t * speed + _phaseOffset) * ratio - t * nextSpeed);
         }
 
         private void SyncGpuOceanSeaStateProperties(
@@ -985,9 +1012,9 @@ namespace VRCWater.Udon
             _foamCleared = true;
             _foamToggle = !_foamToggle;
 
-            VRCShader.SetGlobalTexture(_idGlobalDispTex, rtDisp);
-            VRCShader.SetGlobalTexture(_idGlobalNormalFoamTex, nextChopNorm);
-            VRCShader.SetGlobalVector(_idGlobalParams, new Vector4(safePatchB, choppiness, 1.0f, windAngle * Mathf.Deg2Rad));
+            BindTexture(_idGlobalDispTex, rtDisp);
+            BindTexture(_idGlobalNormalFoamTex, nextChopNorm);
+            BindVector(_idGlobalParams, new Vector4(safePatchB, choppiness, 1.0f, windAngle * Mathf.Deg2Rad));
 
             // Cascade A: Macro Open-Ocean Swell (128^2, L_A ~ 237m, k <= kSplit -> zero tiling out to 6km!)
             if (hasMacro)
@@ -999,13 +1026,13 @@ namespace VRCWater.Udon
                 _macroFoamCleared = true;
                 _macroFoamToggle = !_macroFoamToggle;
 
-                VRCShader.SetGlobalTexture(_idGlobalMacroDispTex, rtMacroDisp);
-                VRCShader.SetGlobalTexture(_idGlobalMacroNormTex, nextMacroNorm);
-                VRCShader.SetGlobalVector(_idGlobalMacroParams, new Vector4(safePatchA, choppiness, 1.0f, crossSwellAngle * Mathf.Deg2Rad));
+                BindTexture(_idGlobalMacroDispTex, rtMacroDisp);
+                BindTexture(_idGlobalMacroNormTex, nextMacroNorm);
+                BindVector(_idGlobalMacroParams, new Vector4(safePatchA, choppiness, 1.0f, crossSwellAngle * Mathf.Deg2Rad));
             }
             else
             {
-                VRCShader.SetGlobalVector(_idGlobalMacroParams, Vector4.zero);
+                BindVector(_idGlobalMacroParams, Vector4.zero);
             }
 
             // Cascade C: Live Short-Wave Detail (128^2, L_C ~ 9.3m, k >= kSplitC -> true physical dispersion & crisp sun glitter!)
@@ -1018,13 +1045,13 @@ namespace VRCWater.Udon
                 _detailFoamCleared = true;
                 _detailFoamToggle = !_detailFoamToggle;
 
-                VRCShader.SetGlobalTexture(_idGlobalDetailDispTex, rtDetailDisp);
-                VRCShader.SetGlobalTexture(_idGlobalDetailNormTex, nextDetailNorm);
-                VRCShader.SetGlobalVector(_idGlobalDetailParams, new Vector4(safePatchC, choppiness, 1.0f, windAngle * Mathf.Deg2Rad));
+                BindTexture(_idGlobalDetailDispTex, rtDetailDisp);
+                BindTexture(_idGlobalDetailNormTex, nextDetailNorm);
+                BindVector(_idGlobalDetailParams, new Vector4(safePatchC, choppiness, 1.0f, windAngle * Mathf.Deg2Rad));
             }
             else
             {
-                VRCShader.SetGlobalVector(_idGlobalDetailParams, Vector4.zero);
+                BindVector(_idGlobalDetailParams, Vector4.zero);
             }
 
             if (rebuildH0)
@@ -1044,17 +1071,33 @@ namespace VRCWater.Udon
             ResetOceanGlobals();
         }
 
+        // Standard rigs must not sample a neighbouring ocean's FFT. Keep
+        // globals for independent effects that have no explicit rig binding.
+        private void BindTexture(int id, Texture value)
+        {
+            if (oceanSurfaceMaterial != null) oceanSurfaceMaterial.SetTexture(id, value);
+            if (oceanUnderwaterMaterial != null) oceanUnderwaterMaterial.SetTexture(id, value);
+            VRCShader.SetGlobalTexture(id, value);
+        }
+
+        private void BindVector(int id, Vector4 value)
+        {
+            if (oceanSurfaceMaterial != null) oceanSurfaceMaterial.SetVector(id, value);
+            if (oceanUnderwaterMaterial != null) oceanUnderwaterMaterial.SetVector(id, value);
+            VRCShader.SetGlobalVector(id, value);
+        }
+
         private void ResetOceanGlobals()
         {
-            if (_idGlobalDispTex != 0) VRCShader.SetGlobalTexture(_idGlobalDispTex, null);
-            if (_idGlobalNormalFoamTex != 0) VRCShader.SetGlobalTexture(_idGlobalNormalFoamTex, null);
-            if (_idGlobalParams != 0) VRCShader.SetGlobalVector(_idGlobalParams, Vector4.zero);
-            if (_idGlobalMacroDispTex != 0) VRCShader.SetGlobalTexture(_idGlobalMacroDispTex, null);
-            if (_idGlobalMacroNormTex != 0) VRCShader.SetGlobalTexture(_idGlobalMacroNormTex, null);
-            if (_idGlobalMacroParams != 0) VRCShader.SetGlobalVector(_idGlobalMacroParams, Vector4.zero);
-            if (_idGlobalDetailDispTex != 0) VRCShader.SetGlobalTexture(_idGlobalDetailDispTex, null);
-            if (_idGlobalDetailNormTex != 0) VRCShader.SetGlobalTexture(_idGlobalDetailNormTex, null);
-            if (_idGlobalDetailParams != 0) VRCShader.SetGlobalVector(_idGlobalDetailParams, Vector4.zero);
+            if (_idGlobalDispTex != 0) BindTexture(_idGlobalDispTex, null);
+            if (_idGlobalNormalFoamTex != 0) BindTexture(_idGlobalNormalFoamTex, null);
+            if (_idGlobalParams != 0) BindVector(_idGlobalParams, Vector4.zero);
+            if (_idGlobalMacroDispTex != 0) BindTexture(_idGlobalMacroDispTex, null);
+            if (_idGlobalMacroNormTex != 0) BindTexture(_idGlobalMacroNormTex, null);
+            if (_idGlobalMacroParams != 0) BindVector(_idGlobalMacroParams, Vector4.zero);
+            if (_idGlobalDetailDispTex != 0) BindTexture(_idGlobalDetailDispTex, null);
+            if (_idGlobalDetailNormTex != 0) BindTexture(_idGlobalDetailNormTex, null);
+            if (_idGlobalDetailParams != 0) BindVector(_idGlobalDetailParams, Vector4.zero);
         }
     }
 }

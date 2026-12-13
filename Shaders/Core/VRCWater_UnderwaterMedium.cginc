@@ -73,7 +73,7 @@ float3 VRCWater_EvaluateUnderwaterGodRays(
     float godRaysScale,
     float time)
 {
-    if (godRaysIntensity <= 1e-4)
+    if (godRaysIntensity <= 1e-4 || dot(sunCol, sunCol) == 0.0)
     {
         return float3(0.0, 0.0, 0.0);
     }

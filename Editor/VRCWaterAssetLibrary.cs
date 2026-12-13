@@ -2291,22 +2291,28 @@ namespace VRCWater.Editor
             return mesh;
         }
 
-        private static bool IsUdonProgramAssetReady(System.Type scriptType)
+        private static bool IsUdonProgramAssetReady(System.Type scriptType, bool requireLoaded)
         {
             UdonSharpProgramAsset prog = UdonSharpEditorUtility.GetUdonSharpProgramAsset(scriptType);
             return prog != null
                 && prog.ScriptVersion >= UdonSharpProgramVersion.CurrentVersion
-                && prog.CompiledVersion >= UdonSharpProgramVersion.CurrentVersion;
+                && prog.CompiledVersion >= UdonSharpProgramVersion.CurrentVersion
+                && (prog.GetRealProgram() != null || (!requireLoaded && prog.GetSerializedUdonProgramAsset() != null));
         }
 
         public static bool AreAllUdonSharpProgramAssetsReady()
         {
-            return IsUdonProgramAssetReady(typeof(VRCWaterZone))
-                && IsUdonProgramAssetReady(typeof(VRCWaterFluxController))
-                && IsUdonProgramAssetReady(typeof(VRCWaterBuoyancy))
-                && IsUdonProgramAssetReady(typeof(VRCWaterPlayerSwim))
-                && IsUdonProgramAssetReady(typeof(VRCWaterOceanFFTController))
-                && IsUdonProgramAssetReady(typeof(VRCWaterSpatialAudio));
+            return CheckUdonPrograms(false);
+        }
+
+        private static bool CheckUdonPrograms(bool requireLoaded)
+        {
+            return IsUdonProgramAssetReady(typeof(VRCWaterZone), requireLoaded)
+                && IsUdonProgramAssetReady(typeof(VRCWaterFluxController), requireLoaded)
+                && IsUdonProgramAssetReady(typeof(VRCWaterBuoyancy), requireLoaded)
+                && IsUdonProgramAssetReady(typeof(VRCWaterPlayerSwim), requireLoaded)
+                && IsUdonProgramAssetReady(typeof(VRCWaterOceanFFTController), requireLoaded)
+                && IsUdonProgramAssetReady(typeof(VRCWaterSpatialAudio), requireLoaded);
         }
 
         public static bool EnsureUdonSharpProgramAssets(bool blockUntilCompiled)
@@ -2417,6 +2423,12 @@ namespace VRCWater.Editor
 
             if (blockUntilCompiled || changed)
             {
+                // SDK 3.10 may lazily query the AssetDatabase on its compiler worker
+                // during a cold import. Resolve the assembly list here on the main thread.
+                System.Type cache = typeof(UdonSharpProgramAsset).Assembly.GetType(
+                    "UdonSharp.Compiler.Udon.CompilerUdonInterface");
+                cache?.GetProperty("UdonSharpAssemblyDefinitions",
+                    BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
                 UdonSharpProgramAsset.CompileAllCsPrograms(true);
                 if (blockUntilCompiled)
                 {
@@ -2434,7 +2446,7 @@ namespace VRCWater.Editor
                 }
             }
 
-            return AreAllUdonSharpProgramAssetsReady();
+            return CheckUdonPrograms(blockUntilCompiled);
         }
 
         // ---- Noise helpers ----

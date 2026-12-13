@@ -83,7 +83,7 @@ namespace VRCWater.Udon
 
             float topMargin = waterZone.GetWaveTopMargin();
             // Coarse bounding early-out: dry-land props skip all per-pontoon wave evaluations!
-            if (!waterZone.ContainsVolume(transform.position, topMargin + 6.0f))
+            if ((pontoons == null || pontoons.Length == 0) && !waterZone.ContainsVolume(transform.position, topMargin + 6.0f))
             {
                 _rb.drag = _airDrag;
                 _rb.angularDrag = _airAngularDrag;

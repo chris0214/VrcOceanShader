@@ -480,7 +480,13 @@ void VRCWater_EvaluateOceanFoamAndBubbles(
         float2 streakCoord = float2(
             dot(flowXZ0, wDir) * 0.13 - time * 0.11,
             dot(flowXZ0, wPerp) * 0.88);
-        float fStreak = VRCWater_SampleFoamLaceTexLOD(streakCoord * (fScale * 0.55), oceanFoamMip);
+        float2 streakCoord1 = float2(
+            dot(flowXZ1, wDir) * 0.13 - time * 0.11,
+            dot(flowXZ1, wPerp) * 0.88);
+        float fStreak = lerp(
+            VRCWater_SampleFoamLaceTexLOD(streakCoord * (fScale * 0.55), oceanFoamMip),
+            VRCWater_SampleFoamLaceTexLOD(streakCoord1 * (fScale * 0.55), oceanFoamMip),
+            flowMix);
 
         float nearBubbleFade = 1.0 - smoothstep(4.0, 26.0, eyeDepth);
         float fMicroBubble = (nearBubbleFade > 0.01)
@@ -490,8 +496,13 @@ void VRCWater_EvaluateOceanFoamAndBubbles(
                 flowMix)
             : 0.5;
 
-        float3 microBillowG = VRCWater_ValueNoise2DGrad(flowXZ0 * 1.55 - wDir * (time * 0.12));
-        float fineGrain     = VRCWater_ValueNoise2DGrad(flowXZ1 * 3.90 + float2(time * 0.09, -time * 0.11)).x;
+        // Both phases must fade to zero at their own wrap, including the normals.
+        float2 drift = wDir * (time * 0.12);
+        float2 grainDrift = float2(time * 0.09, -time * 0.11);
+        float3 microBillowG = lerp(VRCWater_ValueNoise2DGrad(flowXZ0 * 1.55 - drift),
+            VRCWater_ValueNoise2DGrad(flowXZ1 * 1.55 - drift), flowMix);
+        float fineGrain = lerp(VRCWater_ValueNoise2DGrad(flowXZ0 * 3.90 + grainDrift).x,
+            VRCWater_ValueNoise2DGrad(flowXZ1 * 3.90 + grainDrift).x, flowMix);
         outFoamMicroGrad    = microBillowG.yz;
 
         float laceWeb   = saturate(fLaceA * 0.42 + fLaceB * 0.34 + fMicroBubble * (0.30 * nearBubbleFade) + fineGrain * 0.18);

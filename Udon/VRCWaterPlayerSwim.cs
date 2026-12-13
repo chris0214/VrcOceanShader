@@ -159,22 +159,7 @@ namespace VRCWater.Udon
             float walk = _localPlayer.GetWalkSpeed();
             float run = _localPlayer.GetRunSpeed();
             float curGrav = _localPlayer.GetGravityStrength();
-            if (run <= 0.05f && _savedDefaults)
-            {
-                return;
-            }
-            // Multi-pool transition guard: never snapshot another pool's swimming OR wading speeds/gravity as dry-land defaults!
-            if (forceRefresh && _savedDefaults)
-            {
-                if (curGrav <= (swimGravityStrength + 0.08f) && _origGravity > (swimGravityStrength + 0.15f))
-                {
-                    return;
-                }
-                if (_origWalkSpeed > 0.1f && walk < _origWalkSpeed * 0.92f && run < _origRunSpeed * 0.92f)
-                {
-                    return;
-                }
-            }
+            // A movement modifier on land is a valid baseline, including a speed of zero.
             _origWalkSpeed = walk;
             _origRunSpeed = run;
             _origStrafeSpeed = _localPlayer.GetStrafeSpeed();
@@ -429,7 +414,10 @@ namespace VRCWater.Udon
 
             if (!_wasInWater)
             {
-                // Re-snapshot dry-land speeds right on water entry in case another world script modified them after Start()
+                // Only one local controller may snapshot or modify locomotion at a time.
+                // During a transfer the previous volume releases first, then we sample land values.
+                if (_localPlayer.GetPlayerTag("VRCWater.Locomotion") == "active") return;
+                _localPlayer.SetPlayerTag("VRCWater.Locomotion", "active");
                 CachePlayerDefaults(true);
                 _wasInWater = true;
             }
@@ -710,19 +698,7 @@ namespace VRCWater.Udon
 
         private bool IsPointInDryCabin(Vector3 worldPos)
         {
-            if (dryCabinVolumes == null) return false;
-            int count = dryCabinVolumes.Length;
-            for (int i = 0; i < count; i++)
-            {
-                Transform t = dryCabinVolumes[i];
-                if (t == null || !t.gameObject.activeInHierarchy) continue;
-                Vector3 lp = t.InverseTransformPoint(worldPos);
-                if (Mathf.Abs(lp.x) <= 0.50f && Mathf.Abs(lp.y) <= 0.50f && Mathf.Abs(lp.z) <= 0.50f)
-                {
-                    return true;
-                }
-            }
-            return false;
+            return waterZone != null && waterZone.InDryVolume(worldPos, dryCabinVolumes);
         }
 
         private void RestorePlayerDefaults()
@@ -731,6 +707,7 @@ namespace VRCWater.Udon
             if (!_savedDefaults || !Utilities.IsValid(_localPlayer)) return;
             // Guard ClientSim Play-Mode teardown where ClientSimPlayerController is destroyed before OnDisable() runs
             if (VRCPlayerApi.GetPlayerCount() <= 0 || !Utilities.IsValid(Networking.LocalPlayer)) return;
+            _localPlayer.SetPlayerTag("VRCWater.Locomotion", "");
             _localPlayer.SetWalkSpeed(_origWalkSpeed);
             _localPlayer.SetRunSpeed(_origRunSpeed);
             _localPlayer.SetStrafeSpeed(_origStrafeSpeed);

@@ -166,6 +166,9 @@ namespace VRCWater.Editor
             }
 
             Transform[] arr = cutTransforms.ToArray();
+            VRCWaterZone zone = waterRoot != null ? waterRoot.GetComponentInChildren<VRCWaterZone>(true) : null;
+            if (zone != null)
+                VRCWaterAssetLibrary.MutateUdonProxySafe(zone, () => { zone.dryCabinVolumes = arr; });
             if (spatial != null)
             {
                 VRCWaterAssetLibrary.MutateUdonProxySafe(spatial, () => { spatial.dryCabinVolumes = arr; });

@@ -185,7 +185,8 @@ Shader "VRCWater/UnderwaterSpotlight"
 
                 float g = clamp(_AnisotropyG, 0.0, 0.85);
                 float g2 = g * g;
-                float cosTheta = dot(viewDir, beamAxisWS);
+                // The outgoing ray points from the sample back to the camera.
+                float cosTheta = dot(-viewDir, beamAxisWS);
                 float hgDenom = max(1.0 + g2 - 2.0 * g * cosTheta, 0.08);
                 float hgPhase = (1.0 - g2) * rsqrt(hgDenom * hgDenom * hgDenom) * 0.28;
                 float phaseGain = 0.35 + min(hgPhase, 2.4);

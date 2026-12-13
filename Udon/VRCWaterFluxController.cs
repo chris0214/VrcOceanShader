@@ -21,6 +21,8 @@ namespace VRCWater.Udon
         public Material fluxSimMaterial;
         public BoxCollider poolBoundsCollider;
         public Transform waterSurfaceTransform;
+        public Material underwaterMaterial;
+        private Material _surfaceMaterial;
 
         [Header("Simulation Domain")]
         [Tooltip("World-space width/length of the primary/inner Shallow-Water simulation domain (meters)")]
@@ -381,6 +383,22 @@ namespace VRCWater.Udon
             PushGroundHeightParams();
             ClearAllSources();
 
+            if (waterSurfaceTransform != null)
+            {
+                Renderer surface = waterSurfaceTransform.GetComponent<Renderer>();
+                if (surface != null) _surfaceMaterial = surface.sharedMaterial;
+            }
+            // Existing rigs predate the explicit underwater material reference.
+            if (underwaterMaterial == null && waterZone != null && waterZone.transform.parent != null)
+            {
+                Transform volume = waterZone.transform.parent.Find("UnderwaterVolume");
+                if (volume != null)
+                {
+                    Renderer under = volume.GetComponent<Renderer>();
+                    if (under != null) underwaterMaterial = under.sharedMaterial;
+                }
+            }
+            ClearLocalAreas();
             bool isNearStart = IsLocalPlayerNearPool(8.0f);
             if (fluxSimMaterial != null)
             {
@@ -566,6 +584,7 @@ namespace VRCWater.Udon
                     {
                         contactSilhouetteCamera.enabled = false;
                     }
+                    if (_ownsGlobals) ClearLocalAreas();
                     _ownsGlobals = false;
                     return;
                 }
@@ -639,6 +658,11 @@ namespace VRCWater.Udon
 
             // Only pools near the local player may own singleton _UdonVRCWater_* globals (prevents distant remote swimmers from stealing active pool globals!)
             bool shouldOwnGlobals = nearPool;
+            if (!shouldOwnGlobals && _ownsGlobals)
+            {
+                ClearLocalAreas();
+                _ownsGlobals = false;
+            }
             if (ticks > 0)
             {
                 // Finalize swept capsule segments & push sources ONLY on active simulation ticks
@@ -806,7 +830,7 @@ namespace VRCWater.Udon
         {
             if (_idGlobalFluxArea != 0)
             {
-                VRCShader.SetGlobalVector(_idGlobalFluxArea, Vector4.zero);
+                BindVector(_idGlobalFluxArea, Vector4.zero);
             }
             if (_idGlobalWaterLevel != 0)
             {
@@ -814,19 +838,19 @@ namespace VRCWater.Udon
             }
             if (_idGlobalFluxTex != 0)
             {
-                VRCShader.SetGlobalTexture(_idGlobalFluxTex, null);
+                BindTexture(_idGlobalFluxTex, null);
             }
             if (_idGlobalOuterFluxArea != 0)
             {
-                VRCShader.SetGlobalVector(_idGlobalOuterFluxArea, Vector4.zero);
+                BindVector(_idGlobalOuterFluxArea, Vector4.zero);
             }
             if (_idGlobalOuterFluxTex != 0)
             {
-                VRCShader.SetGlobalTexture(_idGlobalOuterFluxTex, null);
+                BindTexture(_idGlobalOuterFluxTex, null);
             }
             if (_idGlobalFluxMode != 0)
             {
-                VRCShader.SetGlobalVector(_idGlobalFluxMode, Vector4.zero);
+                BindVector(_idGlobalFluxMode, Vector4.zero);
             }
             if (_idGlobalDepthCamPos != 0)
             {
@@ -836,8 +860,8 @@ namespace VRCWater.Udon
             {
                 for (int s = 0; s < 4; s++)
                 {
-                    if (_idGlobalShadowHull[s] != 0) VRCShader.SetGlobalVector(_idGlobalShadowHull[s], Vector4.zero);
-                    if (_idGlobalShadowRot[s] != 0) VRCShader.SetGlobalVector(_idGlobalShadowRot[s], Vector4.zero);
+                    if (_idGlobalShadowHull[s] != 0) BindVector(_idGlobalShadowHull[s], Vector4.zero);
+                    if (_idGlobalShadowRot[s] != 0) BindVector(_idGlobalShadowRot[s], Vector4.zero);
                 }
             }
         }
@@ -1049,7 +1073,7 @@ namespace VRCWater.Udon
             Vector3 vel = lp.GetVelocity();
             VRCPlayerApi.TrackingData head = lp.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
 
-            if (spatialAudio != null && spatialAudio.IsPointInDryCabin(feet + Vector3.up * 0.25f))
+            if (waterZone.InDryVolume(feet + Vector3.up * 0.25f, spatialAudio != null ? spatialAudio.dryCabinVolumes : null))
             {
                 _wasPlayerInWater = false;
                 _limbsInitialized = false;
@@ -2091,7 +2115,7 @@ namespace VRCWater.Udon
                 if (!Utilities.IsValid(p)) continue;
 
                 Vector3 feet = p.GetPosition();
-                if (spatialAudio != null && spatialAudio.IsPointInDryCabin(feet + Vector3.up * 0.25f)) continue;
+                if (waterZone.InDryVolume(feet + Vector3.up * 0.25f, spatialAudio != null ? spatialAudio.dryCabinVolumes : null)) continue;
                 float meanWaterY = waterZone.SampleWaterHeight(feet);
                 float submersion = meanWaterY - feet.y;
                 bool nowInWater = submersion > 0.04f;
@@ -2328,8 +2352,8 @@ namespace VRCWater.Udon
                     float sinY = (fLen > 1e-4f) ? (fwd.x / fLen) : 0.0f;
                     float heightFade = 1.0f - Mathf.Clamp01((pos.y - waterSurfaceY - 4.0f) / 10.0f);
 
-                    VRCShader.SetGlobalVector(_idGlobalShadowHull[slot], new Vector4(pos.x, pos.z, halfW, halfL));
-                    VRCShader.SetGlobalVector(_idGlobalShadowRot[slot], new Vector4(cosY, sinY, pos.y, 0.82f * heightFade));
+                    BindVector(_idGlobalShadowHull[slot], new Vector4(pos.x, pos.z, halfW, halfL));
+                    BindVector(_idGlobalShadowRot[slot], new Vector4(cosY, sinY, pos.y, 0.82f * heightFade));
                     slot++;
                 }
             }
@@ -2372,16 +2396,16 @@ namespace VRCWater.Udon
                     float cosY = (fLen > 1e-4f) ? (fwd.z / fLen) : 1.0f;
                     float sinY = (fLen > 1e-4f) ? (fwd.x / fLen) : 0.0f;
 
-                    VRCShader.SetGlobalVector(_idGlobalShadowHull[slot], new Vector4(pos.x, pos.z, halfW, halfL));
-                    VRCShader.SetGlobalVector(_idGlobalShadowRot[slot], new Vector4(cosY, sinY, pos.y, 0.78f));
+                    BindVector(_idGlobalShadowHull[slot], new Vector4(pos.x, pos.z, halfW, halfL));
+                    BindVector(_idGlobalShadowRot[slot], new Vector4(cosY, sinY, pos.y, 0.78f));
                     slot++;
                 }
             }
 
             while (slot < 4)
             {
-                VRCShader.SetGlobalVector(_idGlobalShadowHull[slot], Vector4.zero);
-                VRCShader.SetGlobalVector(_idGlobalShadowRot[slot], Vector4.zero);
+                BindVector(_idGlobalShadowHull[slot], Vector4.zero);
+                BindVector(_idGlobalShadowRot[slot], Vector4.zero);
                 slot++;
             }
         }
@@ -2478,27 +2502,60 @@ namespace VRCWater.Udon
             }
         }
 
+        // Material bindings take precedence over the legacy globals used by
+        // standalone effects. Each rig owns its own surface and volume pair.
+        private void SetLocalVector(int id, Vector4 value)
+        {
+            if (_surfaceMaterial != null) _surfaceMaterial.SetVector(id, value);
+            if (underwaterMaterial != null) underwaterMaterial.SetVector(id, value);
+        }
+
+        private void ClearLocalAreas()
+        {
+            SetLocalVector(_idGlobalFluxArea, Vector4.zero);
+            SetLocalVector(_idGlobalOuterFluxArea, Vector4.zero);
+            if (underwaterMaterial == null) return;
+            for (int i = 0; i < 4; i++)
+            {
+                underwaterMaterial.SetVector(_idGlobalShadowHull[i], Vector4.zero);
+                underwaterMaterial.SetVector(_idGlobalShadowRot[i], Vector4.zero);
+            }
+        }
+
+        private void BindVector(int id, Vector4 value)
+        {
+            SetLocalVector(id, value);
+            VRCShader.SetGlobalVector(id, value);
+        }
+
+        private void BindTexture(int id, Texture value)
+        {
+            if (_surfaceMaterial != null) _surfaceMaterial.SetTexture(id, value);
+            if (underwaterMaterial != null) underwaterMaterial.SetTexture(id, value);
+            VRCShader.SetGlobalTexture(id, value);
+        }
+
         private void PushGlobalShaderParams(bool dualActive)
         {
             float safeInnerSize = Mathf.Max(windowSize, 0.1f);
             float innerRes = GetCRTResolution(fluxCRT);
             Vector4 innerArea = new Vector4(_currentCenterXZ.x, _currentCenterXZ.y, safeInnerSize, 1.0f / safeInnerSize);
 
-            VRCShader.SetGlobalTexture(_idGlobalFluxTex, fluxCRT);
-            VRCShader.SetGlobalVector(_idGlobalFluxArea, innerArea);
+            BindTexture(_idGlobalFluxTex, fluxCRT);
+            BindVector(_idGlobalFluxArea, innerArea);
             VRCShader.SetGlobalFloat(_idGlobalWaterLevel, waterSurfaceY);
 
             if (dualActive)
             {
                 float safeOuterSize = Mathf.Max(outerWindowSize, 0.1f);
                 Vector4 outerArea = new Vector4(_currentOuterCenterXZ.x, _currentOuterCenterXZ.y, safeOuterSize, 1.0f / safeOuterSize);
-                VRCShader.SetGlobalTexture(_idGlobalOuterFluxTex, outerFluxCRT);
-                VRCShader.SetGlobalVector(_idGlobalOuterFluxArea, outerArea);
+                BindTexture(_idGlobalOuterFluxTex, outerFluxCRT);
+                BindVector(_idGlobalOuterFluxArea, outerArea);
             }
             else
             {
-                VRCShader.SetGlobalTexture(_idGlobalOuterFluxTex, null);
-                VRCShader.SetGlobalVector(_idGlobalOuterFluxArea, Vector4.zero);
+                BindTexture(_idGlobalOuterFluxTex, null);
+                BindVector(_idGlobalOuterFluxArea, Vector4.zero);
             }
 
             float modeX = usePoolHugoEliasMode ? 2.0f : (dualActive ? 1.0f : 0.0f);
@@ -2507,7 +2564,7 @@ namespace VRCWater.Udon
                 (float)qualityTier,
                 Mathf.Clamp(innerBorderBlendFrac, 0.02f, 0.25f),
                 innerRes);
-            VRCShader.SetGlobalVector(_idGlobalFluxMode, fluxMode);
+            BindVector(_idGlobalFluxMode, fluxMode);
             PushUnderwaterShadowCasters();
 
             if (fluxSimMaterial != null)

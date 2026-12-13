@@ -26,6 +26,7 @@ Shader "VRCWater/Surface"
         _SpecularAntiAliasing ("VR Specular Anti-Aliasing", Range(0.0, 2.0)) = 0.45
         _FresnelF0 ("Fresnel F0 (Water = 0.02)", Range(0.0, 0.2)) = 0.02
         _FresnelPower ("Fresnel Power", Range(1.0, 8.0)) = 5.0
+        _NightAmbientFloor ("Minimum Night Ambient (Linear)", Range(0, 0.08)) = 0.012
         _ReflectionIntensity ("Environment Reflection Intensity", Range(0.0, 3.0)) = 1.40
         _DirectSpecularIntensity ("Direct Light Specular Intensity", Range(0.0, 3.0)) = 1.45
 
@@ -257,6 +258,7 @@ Shader "VRCWater/Surface"
             #include "Core/VRCWater_Caustics.cginc"
 
             half4 _OceanBioColor;
+            float _NightAmbientFloor;
 
             struct appdata
             {
@@ -390,6 +392,10 @@ Shader "VRCWater/Surface"
                 float3 mainLightCol = _LightColor0.rgb * sunBaseAtten;
                 float3 skyAmbientTop = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
                 float3 ambientSH = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(N, 1.0)));
+                // Indirect twilight only. Never relight sunlight, glints or caustics below the horizon.
+                float3 nightSky = float3(0.53, 0.74, 1.0) * (_NightAmbientFloor * (1.0 - VRCWater_SunHorizonGate(L)));
+                skyAmbientTop = max(skyAmbientTop, nightSky);
+                ambientSH = max(ambientSH, nightSky);
 
                 float NdotV = saturate(dot(N, V));
                 float fresnel = VRCWater_FresnelSchlick(NdotV, _FresnelF0, _FresnelPower);
@@ -1177,16 +1183,18 @@ Shader "VRCWater/Surface"
                     UNITY_APPLY_FOG_COLOR(i.fogCoord, addTotal, fixed4(0, 0, 0, 0));
                     return half4(addTotal, 0.0);
                 #else
-                    // Lean Point / Spot light GGX specular highlights (unchanged fast path!)
+                    // Point / spot highlights obey the same depth switch as the base pass.
+                    float edgeAlphaAdd = 1.0;
+                    #if defined(_USE_SCENE_DEPTH)
                     bool isSkyAdd = false;
                     float sceneEyeZ = VRCWater_SampleSceneLinearEyeDepth(screenUV, isSkyAdd);
-                    float edgeAlphaAdd = 1.0;
-                    if (!isSkyAdd)
+                    if (!isSkyAdd && VRCWater_UsableBedDepth(sceneEyeZ, waterEyeZ))
                     {
                         float distEdgePadAdd = min(max(waterEyeZ - 18.0, 0.0) * 0.0038, 1.8);
                         float edgeFadeSpanAdd = max(_EdgeFadeDistance, 0.05) * 1.35 + distEdgePadAdd;
                         edgeAlphaAdd = smoothstep(0.0, edgeFadeSpanAdd, max(sceneEyeZ - waterEyeZ, 0.0));
                     }
+                    #endif
 
                     float baseRoughness = saturate(1.0 - _Smoothness + wave.distantRoughness + wave.foamRoughness);
                     float perceptualRoughness = VRCWater_FilterPerceptualRoughness(N, baseRoughness, _SpecularAntiAliasing);

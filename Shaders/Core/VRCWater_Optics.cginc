@@ -43,6 +43,7 @@ float _SnellWindowSoftness;
 #if defined(_USE_PLANAR_REFLECTION)
     UNITY_DECLARE_TEX2D(_ReflectionTex0);
     float4 _ReflectionTex0_TexelSize;
+    float4 _ReflectionTex1_TexelSize;
     UNITY_DECLARE_TEX2D_NOSAMPLER(_ReflectionTex1);
 #endif
 float _PlanarReflectionBlend;
@@ -121,7 +122,9 @@ float3 VRCWater_EvaluateCombinedReflection(
     float3 finalRefl = probeRefl;
 
     #if defined(_USE_PLANAR_REFLECTION)
-        if (_PlanarReflectionBlend > 1e-4 && _ReflectionTex0_TexelSize.z > 16.0)
+        float2 eyeSize = (unity_StereoEyeIndex == 0)
+            ? _ReflectionTex0_TexelSize.zw : _ReflectionTex1_TexelSize.zw;
+        if (_PlanarReflectionBlend > 1e-4 && min(eyeSize.x, eyeSize.y) > 16.0)
         {
             // Normal deviation from flat plane: zero on calm mirror lanes -> crystal-clear mountain mirror!
             float3 deltaN = N - baseN;
@@ -478,7 +481,7 @@ VRCWaterRefractionResult VRCWater_SampleRefraction(
                     candUV = baseScreenUV;
                 }
             }
-            else if (candEyeDepth < (candWaterEyeZ - 0.03))
+            else if (!VRCWater_UsableBedDepth(candEyeDepth, candWaterEyeZ))
             {
                 validMask = 0.0;
                 candUV = baseScreenUV;

@@ -83,6 +83,16 @@ struct VRCWaterDepthInfo
     bool depthValid;         // False if depth texture is missing or hits skybox
 };
 
+// A visible front face passed ZTest. A depth far in front of it cannot be
+// its bed (e.g. stale XR depth, a white default texture or a resolved edge).
+// Preserve real shore contact and the small depth error of distant surfaces.
+bool VRCWater_UsableBedDepth(float sceneZ, float waterZ)
+{
+    float tolerance = max(0.01, waterZ * 0.0001);
+    return sceneZ > _ProjectionParams.y && sceneZ <= _ProjectionParams.z
+        && sceneZ >= waterZ - tolerance;
+}
+
 VRCWaterDepthInfo VRCWater_EvaluateDepthInfo(
     float2 screenUV,
     float3 waterWorldPos,
@@ -104,7 +114,7 @@ VRCWaterDepthInfo VRCWater_EvaluateDepthInfo(
         bool isSkyOrMissing = false;
         float sceneEye = VRCWater_SampleSceneLinearEyeDepth(screenUV, isSkyOrMissing);
 
-        if (!isSkyOrMissing && sceneEye > 0.0)
+        if (!isSkyOrMissing && VRCWater_UsableBedDepth(sceneEye, info.waterEyeDepth))
         {
             info.depthValid = true;
             info.sceneEyeDepth = sceneEye;

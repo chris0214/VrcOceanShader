@@ -7,7 +7,7 @@ namespace VRCWater.Udon
     /// Unified water-body query hub shared by buoyancy objects and player swimming.
     ///   Mode 0 = Pool / Still Water
     ///   Mode 1 = Lake
-    ///   Mode 3 = Open Ocean (4-Wave Synced Gerstner + 64x64 Coastline Shoal LUT)
+    ///   Mode 3 = Open Ocean (Up to 16 local Gerstner layers + 64x64 Coastline Shoal LUT)
     /// </summary>
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
     public class VRCWaterZone : UdonSharpBehaviour
@@ -55,6 +55,7 @@ namespace VRCWater.Udon
         public float oceanSwellSteepness = 0.48f;
         [Tooltip("Matches _OceanSwellSpeed on VRCWater/Surface")]
         public float oceanSwellSpeed = 1.0f;
+        [System.NonSerialized] public float oceanPhaseOffset;
         [Range(2, 16)]
         [Tooltip("Matches _OceanWaveLayers on VRCWater/Surface (2..16 customizable synced layers)")]
         public int oceanWaveLayers = 12;
@@ -94,6 +95,63 @@ namespace VRCWater.Udon
         public Vector4 oceanCoastBounds = Vector4.zero;
         [HideInInspector]
         public byte[] oceanShoalLut64;
+
+        [Tooltip("Request depth on the local VRChat screen camera independently of the sun and realtime shadows.")]
+        public bool requestScreenDepth = true;
+
+        private void Start()
+        {
+            RequestWaterDepth();
+        }
+
+        public override void OnVRCCameraSettingsChanged(VRC.SDK3.Rendering.VRCCameraSettings camera)
+        {
+            if (camera == VRC.SDK3.Rendering.VRCCameraSettings.ScreenCamera) RequestWaterDepth();
+        }
+
+        private void RequestWaterDepth()
+        {
+            if (!requestScreenDepth) return;
+            var screen = VRC.SDK3.Rendering.VRCCameraSettings.ScreenCamera;
+            if (screen == null) return;
+            DepthTextureMode current = screen.DepthTextureMode;
+            // Preserve flags requested by other effects and avoid re-entering the settings event.
+            if ((current & DepthTextureMode.Depth) == 0)
+                screen.DepthTextureMode = current | DepthTextureMode.Depth;
+        }
+
+        [HideInInspector] public Transform[] dryCabinVolumes;
+
+        public bool InDryVolume(Vector3 worldPos, Transform[] fallback)
+        {
+            Transform[] volumes = dryCabinVolumes != null && dryCabinVolumes.Length > 0 ? dryCabinVolumes : fallback;
+            if (volumes == null) return false;
+            for (int i = 0; i < volumes.Length; i++)
+            {
+                Transform t = volumes[i];
+                if (t == null || !t.gameObject.activeInHierarchy) continue;
+                Vector3 p = t.InverseTransformPoint(worldPos);
+                if (Mathf.Abs(p.x) > 0.5f || Mathf.Abs(p.y) > 0.5f || Mathf.Abs(p.z) > 0.5f) continue;
+                Renderer mask = t.GetComponent<Renderer>();
+                Material mat = mask != null ? mask.sharedMaterial : null;
+                if (mat == null || !mat.HasProperty("_CutShape")) return true;
+                if (!mask.enabled) continue;
+                float shape = mat.GetFloat("_CutShape");
+                if (shape < 0.5f) return true;
+                if (shape >= 1.5f)
+                {
+                    if (p.x * p.x + p.y * p.y <= 0.25f) return true;
+                    continue;
+                }
+                // Match EvalCutVolumeLocalSDF on the tapered hull.
+                float u = Mathf.Clamp01((p.z + 0.08f) / 0.58f);
+                float halfW = 0.5f * (1f - 0.96f * u * u * Mathf.Clamp01(mat.GetFloat("_BowTaper")));
+                float x = Mathf.Abs(p.x) / Mathf.Max(halfW, 0.03f);
+                float floor = -0.5f + Mathf.Clamp01(mat.GetFloat("_BilgeCurve")) * (0.16f * Mathf.Min(x * x, 1.5f) + 0.14f * u * u);
+                if (Mathf.Abs(p.x) <= halfW && p.y >= floor) return true;
+            }
+            return false;
+        }
 
         public float GetMeanWaterLevel()
         {
@@ -508,7 +566,7 @@ namespace VRCWater.Udon
             }
             EnsureOceanWaveCache();
             float spd = oceanSwellSpeed;
-            float ts = time * spd;
+            float ts = time * spd + oceanPhaseOffset;
 
             // Step 0 -> Step 1
             float r0x = x, r0z = z;

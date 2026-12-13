@@ -308,6 +308,7 @@ float _OceanSwellAmplitude;
 float _OceanSwellLength;
 float _OceanSwellSteepness;
 float _OceanSwellSpeed;
+float _OceanPhaseOffset;
 float _OceanWaveLayers;
 float _OceanCrestSharpness;
 float _OceanWindDirection;
@@ -516,7 +517,7 @@ void VRCWater_EvaluateOceanGerstner(
     float baseLen = max(_OceanSwellLength, 4.0);
     float baseSteep = clamp(_OceanSwellSteepness, 0.0, 0.82);
     float windRad = _OceanWindDirection * 0.01745329252;
-    float t = time * _OceanSwellSpeed;
+    float t = time * _OceanSwellSpeed + _OceanPhaseOffset;
 
     float shareSum = 0.0;
     [unroll]
