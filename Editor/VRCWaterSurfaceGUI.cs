@@ -65,7 +65,8 @@ namespace VRCWater.Editor
                 DrawProp(materialEditor, props, "_SubsurfaceIntensity", "逆光透光强度");
                 DrawProp(materialEditor, props, "_ToneConvergence", "高光收敛", "Linear 空间高光柔和收敛，防过曝发白");
                 DrawProp(materialEditor, props, "_EdgeFadeDistance", "贴边柔化 (m)", "水面与岸边/池壁接触处的软过渡宽度");
-                DrawProp(materialEditor, props, "_FallbackDepth", "无深度兜底 (m)", "缺少深度图时的默认水深");
+                DrawProp(materialEditor, props, "_FallbackDepth", "备用水深 (m)", "关闭场景深度或读数不可用时的默认水深");
+                if (!isOceanMat) DrawProp(materialEditor, props, "_NearFallbackDepth", "近处备用水深上限 (m)", "仅在非海洋水体自动深度失效时生效。设为 0 取消上限。");
                 DrawProp(materialEditor, props, "_MaxDepthClamp", "最大光学深度 (m)");
                 EditorGUI.indentLevel--;
             }
@@ -134,7 +135,7 @@ namespace VRCWater.Editor
                 DrawProp(materialEditor, props, "_SpecularAntiAliasing", "VR 高光抗闪烁");
                 DrawProp(materialEditor, props, "_FresnelF0", "菲涅尔 F0", "纯水物理基准 0.02");
                 DrawProp(materialEditor, props, "_FresnelPower", "菲涅尔指数", "标准 Schlick 为 5.0");
-                DrawProp(materialEditor, props, "_NightAmbientFloor", "夜间环境光下限", "只补充夜间散射，设为 0 关闭");
+                DrawProp(materialEditor, props, "_NightAmbientFloor", "夜间环境光下限", "控制水面正反两面的散射。要同步水下体积请在水体工坊中调整。");
             DrawProp(materialEditor, props, "_ReflectionIntensity", "环境反射强度");
                 DrawProp(materialEditor, props, "_DirectSpecularIntensity", "直射高光强度");
                 EditorGUI.indentLevel--;
@@ -768,6 +769,7 @@ namespace VRCWater.Editor
         public static void ApplyAlpineLakePreset(Material mat)
         {
             ResetOceanOverrides(mat);
+            mat.SetFloat("_FallbackDepth", 2.0f); // Reset a previous ocean preset's 18 m fallback.
             // Photorealistic Glacial Alpine Lake: crystal clear sand shore -> cool slate-teal mid -> luminous glacial sapphire center
             mat.SetColor("_AbsorptionColor", new Color(0.38f, 0.75f, 0.83f, 1f));
             mat.SetFloat("_AbsorptionDensity", 0.56f);

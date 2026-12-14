@@ -11,6 +11,7 @@ Shader "VRCWater/Surface"
         _SubsurfaceColor ("Subsurface Glow Color", Color) = (0.07, 0.44, 0.48, 1)
         _SubsurfaceIntensity ("Subsurface Intensity", Range(0.0, 2.0)) = 0.34
         _EdgeFadeDistance ("Shore / Tile Edge Soft Fade (m)", Range(0.001, 0.5)) = 0.020
+        _NearFallbackDepth ("Near Fallback Limit (m, 0 = Off)", Range(0, 2)) = 0.35
         _FallbackDepth ("Fallback Depth (No DepthTex, m)", Range(0.1, 20.0)) = 2.0
         _MaxDepthClamp ("Max Optical Depth Clamp (m)", Range(1.0, 100.0)) = 30.0
         _ToneConvergence ("BIRP Linear Tone Convergence", Range(0.0, 1.0)) = 0.26
@@ -258,7 +259,6 @@ Shader "VRCWater/Surface"
             #include "Core/VRCWater_Caustics.cginc"
 
             half4 _OceanBioColor;
-            float _NightAmbientFloor;
 
             struct appdata
             {
@@ -393,7 +393,7 @@ Shader "VRCWater/Surface"
                 float3 skyAmbientTop = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
                 float3 ambientSH = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(N, 1.0)));
                 // Indirect twilight only. Never relight sunlight, glints or caustics below the horizon.
-                float3 nightSky = float3(0.53, 0.74, 1.0) * (_NightAmbientFloor * (1.0 - VRCWater_SunHorizonGate(L)));
+                float3 nightSky = VRCWater_NightAmbient(L, _LightColor0.rgb);
                 skyAmbientTop = max(skyAmbientTop, nightSky);
                 ambientSH = max(ambientSH, nightSky);
 
@@ -860,7 +860,7 @@ Shader "VRCWater/Surface"
 
                 float3 L = VRCWater_SafeLightDir(_WorldSpaceLightPos0.xyz);
                 float3 backLightCol = _LightColor0.rgb * VRCWater_SunHorizonGate(L);
-                float3 ambientSH = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
+                float3 ambientSH = max(VRCWater_NightAmbient(L, _LightColor0.rgb), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
 
                 #if defined(_USE_BACKFACE_SNELL)
                     float3 surfaceCol = VRCWater_EvaluateBackfaceSnell(
@@ -886,7 +886,7 @@ Shader "VRCWater/Surface"
                     i.restWorldPos.y,
                     L,
                     _LightColor0.rgb,
-                    ambientSH,
+                    VRCWater_UnderwaterAmbient(ambientSH, L, _LightColor0.rgb, _UnderwaterScatterColor.rgb),
                     _UnderwaterAbsorptionColor.rgb,
                     _UnderwaterAbsorptionDensity,
                     _UnderwaterScatterColor.rgb,
@@ -1044,7 +1044,7 @@ Shader "VRCWater/Surface"
                     #endif
 
                     VRCWaterDepthInfo depthInfo = VRCWater_EvaluateDepthInfo(
-                        screenUV, i.worldPos, i.worldRay, waterEyeZ, _FallbackDepth, _MaxDepthClamp, useDepthAdd);
+                        screenUV, i.worldPos, i.worldRay, waterEyeZ, VRCWater_SurfaceFallback(i.worldRay, useDepthAdd), _MaxDepthClamp, useDepthAdd);
 
                     float shoreContactVertDAdd = VRCWater_ComputeShoreContactDepth(depthInfo, i.worldPos, 1.0);
                     if (_ShoreWaveDamping > 1e-4 && depthInfo.depthValid)

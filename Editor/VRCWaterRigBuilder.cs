@@ -1354,6 +1354,8 @@ namespace VRCWater.Editor
                 ? forceOceanMode.Value
                 : (waterMat.HasProperty("_UseOceanMode") && waterMat.GetFloat("_UseOceanMode") > 0.5f);
 
+            if (waterMat.HasProperty("_NightAmbientFloor") && underMat.HasProperty("_NightAmbientFloor"))
+                underMat.SetFloat("_NightAmbientFloor", waterMat.GetFloat("_NightAmbientFloor"));
             if (waterMat.HasProperty("_SwellAmplitude") && underMat.HasProperty("_SwellAmplitude"))
                 underMat.SetFloat("_SwellAmplitude", waterMat.GetFloat("_SwellAmplitude"));
             if (waterMat.HasProperty("_SwellScale") && underMat.HasProperty("_SwellScale"))

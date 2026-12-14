@@ -272,6 +272,16 @@ float3 VRCWater_EvaluateUnderwaterMarineDust(
     return rawDust / (1.0 + rawDust * 0.75);
 }
 
+// Treat the night control as an indirect-light floor in the medium's tint.
+// Dark linear scatter colours would otherwise multiply a small floor back to
+// near-black. Cap the gain at 8x so very dark tints still fade smoothly to zero.
+float3 VRCWater_UnderwaterAmbient(float3 ambient, float3 lightDir, float3 lightColor, float3 tint)
+{
+    float peak = max(tint.r, max(tint.g, tint.b));
+    float3 floorLight = VRCWater_NightAmbient(lightDir, lightColor) / clamp(peak, 0.125, 1.0);
+    return max(ambient, floorLight);
+}
+
 float3 VRCWater_EvaluateUnderwaterMediumWithDust(
     float3 backgroundRGB,
     float  travelDist,

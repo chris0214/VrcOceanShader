@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.1 (2026-12-14)
+
+- Reject invalid near-plane and placeholder depth samples when looking at submerged geometry. Limit estimated travel to the water volume and keep nearby real objects visible.
+- Share the adjustable night-time ambient floor between surface and underwater views. Preserve the direct-light gate for sun shafts and caustics.
+- Reduce foreground darkening in lakes and pools when the camera depth texture is unavailable. Keep authored manual depth and open-ocean fallback distances.
+- Add an underwater depth-source diagnostic and expose both fallback controls in VRCWater Studio.
+
 ## v1.0.0 (2026-12-13)
 
 - Keep visible water when scene depth is missing or incorrectly reports a surface in front of the lake. Water zones request screen depth independently of sunlight. Added optional night scattering and per-eye planar reflection checks.

@@ -33,6 +33,7 @@ float _DirectSpecularIntensity;
 
 float _EdgeFadeDistance;
 float _FallbackDepth;
+float _NearFallbackDepth;
 float _MaxDepthClamp;
 
 half4 _UnderwaterTint;
@@ -377,6 +378,21 @@ struct VRCWaterRefractionResult
     VRCWaterDepthInfo depthInfo;
 };
 
+// A missing camera texture provides no bed geometry. Limit attenuation in
+// the foreground of finite water bodies, then ease back into the authored
+// distance. Manual depth-off mode and the open ocean keep their own settings.
+float VRCWater_SurfaceFallback(float3 worldRay, bool useSceneDepth)
+{
+    #if !defined(_USE_OCEAN_MODE)
+        if (useSceneDepth && _NearFallbackDepth > 0.0)
+        {
+            float nearPath = min(_FallbackDepth, _NearFallbackDepth);
+            return lerp(nearPath, _FallbackDepth, smoothstep(8.0, 40.0, length(worldRay)));
+        }
+    #endif
+    return _FallbackDepth;
+}
+
 VRCWaterRefractionResult VRCWater_SampleRefraction(
     float2 baseScreenUV,
     float3 waterWorldPos,
@@ -394,7 +410,7 @@ VRCWaterRefractionResult VRCWater_SampleRefraction(
     {
         baseDepth = VRCWater_EvaluateDepthInfo(
             baseScreenUV, waterWorldPos, worldRay, waterEyeDepth,
-            _FallbackDepth, _MaxDepthClamp, useSceneDepth);
+            VRCWater_SurfaceFallback(worldRay, useSceneDepth), _MaxDepthClamp, useSceneDepth);
     }
 
     // Exact 3D Snell deflection between wavy normal and flat water normal
@@ -409,7 +425,7 @@ VRCWaterRefractionResult VRCWater_SampleRefraction(
 
     // Physical lever arm: ray shift on pool floor grows linearly with underwater travel distance!
     float leverMeters = isFrontFace
-        ? (baseDepth.depthValid ? min(baseDepth.opticalDepth, 3.8) : clamp(_FallbackDepth, 0.2, 3.0))
+        ? (baseDepth.depthValid ? min(baseDepth.opticalDepth, 3.8) : clamp(baseDepth.opticalDepth, 0.2, 3.0))
         : 1.6;
 
     float edgeFade = (isFrontFace && baseDepth.depthValid)

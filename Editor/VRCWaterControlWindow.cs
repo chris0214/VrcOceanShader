@@ -1171,7 +1171,9 @@ namespace VRCWater.Editor
                 DrawMatSlider(waterMat, "_ToneConvergence", "高光收敛", 0.0f, 1.0f, "BIRP Linear 空间高光柔和收敛，防止过曝发白");
                 EditorGUILayout.Space(3);
                 DrawMatSlider(waterMat, "_RefractionStrength", "折射强度", 0.0f, 3.5f, "水下斯涅尔定律折射偏移倍率");
-                DrawMatSlider(waterMat, "_NightAmbientFloor", "夜间环境光下限", 0f, 0.08f, "太阳落山时保留少量散射，设为 0 关闭");
+                DrawMatSliderSynced(waterMat, underMat, "_NightAmbientFloor", "夜间环境光下限", 0f, 0.08f, 1f, "同步水面与水下的夜间散射，设为 0 关闭");
+                if (!waterMat.HasProperty("_UseOceanMode") || waterMat.GetFloat("_UseOceanMode") < 0.5f)
+                    DrawMatSlider(waterMat, "_NearFallbackDepth", "近处备用水深上限 (m)", 0f, 2f, "仅在自动深度失效时限制近处吸收。设为 0 使用原备用水深。");
                 DrawMatSlider(waterMat, "_ReflectionIntensity", "环境反射", 0.0f, 3.0f, "天空盒与反射探针的镜面反射倍率");
                 DrawMatSlider(waterMat, "_DirectSpecularIntensity", "太阳高光", 0.0f, 3.0f, "直射光在水面的高光强度");
                 EditorGUILayout.Space(3);
@@ -2098,6 +2100,7 @@ namespace VRCWater.Editor
                 if (_foldUnderwater)
                 {
                     BeginSectionBody();
+                    DrawMatSlider(underMat, "_FallbackUnderwaterDist", "水下备用距离 (m)", 1f, 65f, "水底深度不可用时的最大视线距离。可按场景的典型能见距离调整。");
                     DrawMatSliderSynced(underMat, waterMat, "_UnderwaterAbsorptionDensity", "水下吸收", 0.1f, 2.0f, 1.0f, "水下深度变暗速度，水面背面自动同步");
                     DrawMatSliderSynced(underMat, waterMat, "_GodRaysIntensity", "丁达尔光束", 0.0f, 1.8f, 1.0f, "水下体积光幕强度，水面背面自动同步");
                     DrawMatSliderSynced(underMat, waterMat, "_GodRaysScale", "光束尺度", 0.2f, 1.6f);
@@ -2388,6 +2391,19 @@ namespace VRCWater.Editor
             BeginSectionBody();
             EditorGUILayout.LabelField("渲染通道视图", EditorStyles.boldLabel);
             EditorGUILayout.Space(2);
+            Material underMat = GetActiveUnderwaterMat();
+            if (underMat != null && underMat.HasProperty("_UnderwaterDepthDebug"))
+            {
+                bool showDepth = underMat.GetFloat("_UnderwaterDepthDebug") > 0.5f;
+                bool nextDepth = EditorGUILayout.Toggle("显示水下深度来源", showDepth);
+                if (nextDepth != showDepth)
+                {
+                    SyncUnderFloat(underMat, "_UnderwaterDepthDebug", nextDepth ? 1f : 0f);
+                    SceneView.RepaintAll();
+                }
+                if (nextDepth)
+                    EditorGUILayout.HelpBox("潜入水中看水底。蓝绿色表示读取到场景深度，橙色表示使用备用距离。测试后请关闭。", MessageType.Info);
+            }
             int curMode = waterMat.HasProperty("_DebugView") ? Mathf.Clamp(Mathf.RoundToInt(waterMat.GetFloat("_DebugView")), 0, 7) : 0;
             int nextMode = GUILayout.SelectionGrid(curMode, DebugModeLabels, 4, GUILayout.Height(46));
             if (nextMode != curMode)

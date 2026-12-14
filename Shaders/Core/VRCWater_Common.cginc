@@ -32,13 +32,14 @@ float VRCWater_RawDepthToLinearEyeDepth(float rawDepth)
     return LinearEyeDepth(rawDepth);
 }
 
+// Both clip endpoints are unusable as measured scene distances. In particular,
+// white is the near plane on reversed Z, not a hit a few cm from the headset.
+// Do not discard small *metric* distances: real hands can be very close.
 bool VRCWater_IsSkyOrMissingRawDepth(float rawDepth)
 {
-    #if defined(UNITY_REVERSED_Z)
-        return rawDepth <= 1e-6;
-    #else
-        return rawDepth >= (1.0 - 1e-6) || rawDepth <= 1e-6;
-    #endif
+    float width = _CameraDepthTexture_TexelSize.z;
+    bool placeholder = width > 0.0 && width <= 4.0;
+    return placeholder || !(rawDepth > 1e-6 && rawDepth < (1.0 - 1e-6));
 }
 
 float VRCWater_SampleSceneLinearEyeDepth(float2 screenUV, out bool isSkyOrMissing)
@@ -46,7 +47,8 @@ float VRCWater_SampleSceneLinearEyeDepth(float2 screenUV, out bool isSkyOrMissin
     float2 stereoUV = UnityStereoTransformScreenSpaceTex(saturate(screenUV));
     float rawDepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, stereoUV);
     isSkyOrMissing = VRCWater_IsSkyOrMissingRawDepth(rawDepth);
-    return VRCWater_RawDepthToLinearEyeDepth(rawDepth);
+    // Keep invalid geometry out of derivative/caustic calculations as well.
+    return isSkyOrMissing ? _ProjectionParams.z : VRCWater_RawDepthToLinearEyeDepth(rawDepth);
 }
 
 // Converts non-stereo depth screen UV (from ComputeNonStereoScreenPos) to GrabPass UV
@@ -234,6 +236,16 @@ float3 VRCWater_SafeLightDir(float3 rawL)
 float VRCWater_SunHorizonGate(float3 lightDirWS)
 {
     return smoothstep(-0.03, 0.06, lightDirWS.y);
+}
+
+// Shared by the water surface, its underside and the underwater volume.
+// Raise indirect scattering only. Direct sunlight, shafts and caustics stay gated.
+float _NightAmbientFloor;
+float3 VRCWater_NightAmbient(float3 lightDirWS, float3 lightColor)
+{
+    float peak = max(lightColor.r, max(lightColor.g, lightColor.b));
+    float daylight = VRCWater_SunHorizonGate(lightDirWS) * smoothstep(0.0, 0.02, peak);
+    return float3(0.53, 0.74, 1.0) * (max(0.0, _NightAmbientFloor) * (1.0 - daylight));
 }
 
 // Optional zero-dependency CloudSky global ground cloud-shadow transmission map:

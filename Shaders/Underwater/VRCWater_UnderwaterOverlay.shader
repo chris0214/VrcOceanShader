@@ -34,6 +34,8 @@ Shader "VRCWater/UnderwaterOverlay"
         _UnderwaterScatterColor ("Deep In-Scatter Azure Color", Color) = (0.06, 0.30, 0.44, 1)
         _UnderwaterScatterIntensity ("Underwater In-Scatter Intensity", Range(0.0, 1.5)) = 0.44
         _UnderwaterDistortion ("Underwater Liquid Lens Waver", Range(0.0, 0.02)) = 0.0022
+        _NightAmbientFloor ("Minimum Night Ambient (Linear)", Range(0, 0.08)) = 0.012
+        [ToggleUI] _UnderwaterDepthDebug ("Show Underwater Depth Source", Float) = 0
         _FallbackUnderwaterDist ("Fallback Distance (No DepthTex, m)", Range(1.0, 65.0)) = 18.0
 
         [Header(Underwater Floor Caustics)]
@@ -142,6 +144,7 @@ Shader "VRCWater/UnderwaterOverlay"
         float _UnderwaterScatterIntensity;
         float _UnderwaterDistortion;
         float _FallbackUnderwaterDist;
+        float _UnderwaterDepthDebug;
 
         struct appdataUnder
         {
@@ -735,7 +738,7 @@ Shader "VRCWater/UnderwaterOverlay"
 
                 float3 L = VRCWater_SafeLightDir(_WorldSpaceLightPos0.xyz);
                 float3 sunCol = _LightColor0.rgb * VRCWater_SunHorizonGate(L);
-                float3 ambientSH = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(0, 1, 0, 1)));
+                float3 ambientSH = max(VRCWater_NightAmbient(L, _LightColor0.rgb), ShadeSH9(half4(0, 1, 0, 1)));
 
                 float3 baseCol = SampleUnderwaterGrab(baseScreenUV);
                 float outAlpha = 0.0;
@@ -842,7 +845,7 @@ Shader "VRCWater/UnderwaterOverlay"
                 float3 col = SampleUnderwaterGrab(baseScreenUV);
                 float3 L = VRCWater_SafeLightDir(_WorldSpaceLightPos0.xyz);
                 float3 sunCol = _LightColor0.rgb * VRCWater_SunHorizonGate(L);
-                float3 ambientSH = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(0, 1, 0, 1)));
+                float3 ambientSH = max(VRCWater_NightAmbient(L, _LightColor0.rgb), ShadeSH9(half4(0, 1, 0, 1)));
                 col = ApplyUnifiedDomeMeniscus(col, baseScreenUV, meniscus, ambientSH, sunCol);
                 float alpha = saturate(meniscus.bandMask * boxContainFade);
                 return half4(col, alpha);
@@ -954,6 +957,14 @@ Shader "VRCWater/UnderwaterOverlay"
                 if (dot(liquidWaver, liquidWaver) > 1e-10)
                 {
                     sceneEyeDepth = VRCWater_SampleSceneLinearEyeDepth(distortedUV, isSkyOrMissing);
+                    // A distortion tap can cross the silhouette of a nearby object.
+                    // Retain its real colour and distance instead of fogging it as sky.
+                    if (isSkyOrMissing && !isSkyRaw)
+                    {
+                        distortedUV = baseScreenUV;
+                        sceneEyeDepth = sceneEyeDepthRaw;
+                        isSkyOrMissing = false;
+                    }
                 }
                 float3 sceneBg = SampleUnderwaterGrab(distortedUV);
 
@@ -961,15 +972,23 @@ Shader "VRCWater/UnderwaterOverlay"
                 // - Opaque seabed/walls/pier: exact sceneEyeDepth * rayUnitLen
                 // - Open-ocean abyss or far-clipped sky while submerged (signedBelow > 0):
                 //   C0-continuous analytic ray-to-surface exit distance (ZERO hard step at rayDir.y == 0.02!)
-                float maxAbyss = max(_FallbackUnderwaterDist, 1.0);
+                // The ray cannot stay underwater beyond the enclosing volume.
+                float maxAbyss = min(max(_FallbackUnderwaterDist, 1.0), length(i.worldRay));
                 float estAbyssDist = (rayDir.y > 1e-4)
                     ? clamp(max(signedBelow, 0.015) / rayDir.y, _ProjectionParams.y, maxAbyss)
                     : maxAbyss;
                 float travelDist = isSkyOrMissing ? estAbyssDist : (sceneEyeDepth * rayUnitLen);
 
+                if (_UnderwaterDepthDebug > 0.5 && underwaterMask > 0.0)
+                {
+                    float intensity = 0.25 + 0.75 * saturate(travelDist / 20.0);
+                    float3 marker = isSkyOrMissing ? float3(1.0, 0.16, 0.0) : float3(0.0, 0.85, 1.0);
+                    return half4(marker * intensity, underwaterMask);
+                }
+
                 float3 L = VRCWater_SafeLightDir(_WorldSpaceLightPos0.xyz);
                 float3 gatedSunCol = _LightColor0.rgb * VRCWater_SunHorizonGate(L);
-                float3 ambientSH = max(float3(0.0, 0.0, 0.0), ShadeSH9(half4(0, 1, 0, 1)));
+                float3 ambientSH = max(VRCWater_NightAmbient(L, _LightColor0.rgb), ShadeSH9(half4(0, 1, 0, 1)));
 
                 // Quad-coherent underwater floor caustics (paired with undistorted sceneEyeDepthRaw matching rayPerUnitZ!)
                 float3 hitPos = _WorldSpaceCameraPos + rayPerUnitZ * sceneEyeDepthRaw;
@@ -1027,7 +1046,7 @@ Shader "VRCWater/UnderwaterOverlay"
                     baseY,
                     L,
                     _LightColor0.rgb,
-                    ambientSH,
+                    VRCWater_UnderwaterAmbient(ambientSH, L, _LightColor0.rgb, _UnderwaterScatterColor.rgb),
                     _UnderwaterAbsorptionColor.rgb,
                     _UnderwaterAbsorptionDensity,
                     _UnderwaterScatterColor.rgb,
