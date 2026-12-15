@@ -202,6 +202,15 @@ namespace VRCWater.Editor
                 DrawProp(materialEditor, props, "_MicroVertexAmplitude", "微幅顶点高度 (m)");
 
                 EditorGUILayout.Space(3);
+                DrawProp(materialEditor, props, "_LinkVRCWeather", "跟随心雨 / 凛冬");
+                if (mat != null && mat.GetFloat("_LinkVRCWeather") > 0.5f)
+                {
+                    DrawProp(materialEditor, props, "_WeatherRainStrength", "雨滴涟漪强度");
+                    DrawProp(materialEditor, props, "_WeatherWindStrength", "风吹细纹强度");
+                    EditorGUILayout.HelpBox("心雨提供雨滴，心雨和凛冬提供近地风。只影响水面细纹，室内水面请关闭。", MessageType.Info);
+                }
+
+                EditorGUILayout.Space(3);
                 DrawProp(materialEditor, props, "_UseDetailNormalMap", "启用细节法线贴图");
                 if (mat != null && mat.GetFloat("_UseDetailNormalMap") > 0.5f)
                 {

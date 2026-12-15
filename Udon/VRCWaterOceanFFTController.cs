@@ -166,6 +166,9 @@ namespace VRCWater.Udon
         private int _idMatBubbleStr;
 
         private bool _idsInitialized;
+        private bool _oceanDisabled;
+        private int _idWeatherPlane;
+        private bool _publishedWeatherPlane;
         private bool _h0Built;
         private bool _foamCleared;
         private bool _foamToggle;
@@ -220,6 +223,7 @@ namespace VRCWater.Udon
         private void EnsurePropertyIds()
         {
             if (_idsInitialized) return;
+            _idWeatherPlane = VRCShader.PropertyToID("_UdonVRCWater_WeatherPlane");
             _idGlobalDispTex = VRCShader.PropertyToID("_UdonVRCWater_OceanDispTex");
             _idGlobalNormalFoamTex = VRCShader.PropertyToID("_UdonVRCWater_OceanNormalFoamTex");
             _idGlobalParams = VRCShader.PropertyToID("_UdonVRCWater_OceanParams");
@@ -647,8 +651,16 @@ namespace VRCWater.Udon
             }
         }
 
+        private void OnEnable()
+        {
+            _oceanDisabled = false;
+        }
+
         private void Update()
         {
+            // UdonManager can dispatch one pending update after OnDisable.
+            if (_oceanDisabled) return;
+            UpdateWeatherPlane();
             if (!autoUpdate)
             {
                 return;
@@ -1061,8 +1073,34 @@ namespace VRCWater.Udon
             }
         }
 
+        // Transparent ocean surfaces do not appear in the opaque camera depth.
+        // Publish only the mean plane of an explicitly linked open ocean. Local
+        // water bodies must never clip atmospheric fog across the whole world.
+        private void UpdateWeatherPlane()
+        {
+            if (oceanSurfaceTransform == null || oceanSurfaceMaterial == null ||
+                !oceanSurfaceMaterial.HasProperty("_LinkVRCWeather") ||
+                oceanSurfaceMaterial.GetFloat("_LinkVRCWeather") < 0.5f ||
+                !oceanSurfaceMaterial.HasProperty("_UseOceanMode") ||
+                oceanSurfaceMaterial.GetFloat("_UseOceanMode") < 0.5f)
+            {
+                ClearWeatherPlane();
+                return;
+            }
+            VRCShader.SetGlobalVector(_idWeatherPlane, new Vector4(oceanSurfaceTransform.position.y, 0f, 0f, 1f));
+            _publishedWeatherPlane = true;
+        }
+
+        private void ClearWeatherPlane()
+        {
+            if (!_publishedWeatherPlane) return;
+            VRCShader.SetGlobalVector(_idWeatherPlane, Vector4.zero);
+            _publishedWeatherPlane = false;
+        }
+
         private void OnDisable()
         {
+            _oceanDisabled = true;
             ResetOceanGlobals();
         }
 
@@ -1089,6 +1127,7 @@ namespace VRCWater.Udon
 
         private void ResetOceanGlobals()
         {
+            ClearWeatherPlane();
             if (_idGlobalDispTex != 0) BindTexture(_idGlobalDispTex, null);
             if (_idGlobalNormalFoamTex != 0) BindTexture(_idGlobalNormalFoamTex, null);
             if (_idGlobalParams != 0) BindVector(_idGlobalParams, Vector4.zero);

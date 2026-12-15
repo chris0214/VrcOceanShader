@@ -41,6 +41,9 @@ Shader "VRCWater/Surface"
         _MicroRippleSpeed ("Capillary Ripple Speed", Range(0.0, 4.0)) = 1.00
         _MicroRippleStrength ("Capillary Ripple Normal Strength", Range(0.0, 0.6)) = 0.128
         _MicroRippleDirection ("Subtle Drift Direction (XY)", Vector) = (0.14, 0.08, 0, 0)
+        [ToggleUI] _LinkVRCWeather ("Follow XinYu / LinDong", Float) = 0
+        _WeatherRainStrength ("Rain Impact Strength", Range(0, 2)) = 1
+        _WeatherWindStrength ("Wind Ripple Strength", Range(0, 2)) = 1
         _MicroVertexAmplitude ("Fine Chop Vertex Amplitude (m)", Range(0.0, 0.05)) = 0.004
 
         [Toggle(_USE_DETAIL_NORMAL_MAP)] _UseDetailNormalMap ("Use Custom Detail Normal Map", Float) = 1
@@ -377,7 +380,7 @@ Shader "VRCWater/Surface"
                 }
 
                 // 3. VR Specular AA roughness filtering (+ distant wave variance + Oceanology grazing softness + aerated foam roughness)
-                float baseRoughness = saturate(1.0 - _Smoothness + wave.distantRoughness + wave.foamRoughness);
+                float baseRoughness = saturate(1.0 - _Smoothness + wave.distantRoughness + wave.foamRoughness + VRCWater_RainRoughness());
                 #if defined(_USE_OCEAN_MODE)
                     float grazingDist = smoothstep(35.0, 280.0, i.waterEyeDepth);
                     float grazingTerm = saturate(1.0 - saturate(dot(N, V)));
@@ -1080,7 +1083,7 @@ Shader "VRCWater/Surface"
                     #endif
 
                     float combinedSurfaceFoam = saturate(max(shoreFoam, oceanFoam));
-                    float baseRoughness = saturate(1.0 - _Smoothness + wave.distantRoughness + wave.foamRoughness);
+                    float baseRoughness = saturate(1.0 - _Smoothness + wave.distantRoughness + wave.foamRoughness + VRCWater_RainRoughness());
                     #if defined(_USE_OCEAN_MODE)
                         float grazingDistAdd = smoothstep(35.0, 280.0, waterEyeZ);
                         float grazingTermAdd = saturate(1.0 - saturate(dot(N, V)));

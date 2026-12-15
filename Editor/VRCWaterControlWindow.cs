@@ -1187,6 +1187,24 @@ namespace VRCWater.Editor
         // ---- SUB-TAB 1: WAVES (Ocean vs Lake vs Pool) ----
         private void DrawSubTabWaves(Material waterMat, Material underMat)
         {
+            if (waterMat.HasProperty("_LinkVRCWeather"))
+            {
+                bool current = waterMat.GetFloat("_LinkVRCWeather") > 0.5f;
+                bool linked = EditorGUILayout.Toggle(new GUIContent("跟随心雨 / 凛冬", "读取实时降雨和近地风，室内水面请关闭。"), current);
+                if (linked != current)
+                {
+                    Undo.RecordObject(waterMat, "Link VRC weather");
+                    waterMat.SetFloat("_LinkVRCWeather", linked ? 1f : 0f);
+                    EditorUtility.SetDirty(waterMat);
+                    SceneView.RepaintAll();
+                }
+                if (linked)
+                {
+                    DrawMatSlider(waterMat, "_WeatherRainStrength", "雨滴涟漪强度", 0f, 2f, "只读取心雨当前雨量，纯雪不会产生雨圈。");
+                    DrawMatSlider(waterMat, "_WeatherWindStrength", "风吹细纹强度", 0f, 2f, "只影响水面细纹，主浪方向和浮力仍由水体控制。");
+                }
+                EditorGUILayout.Space(4);
+            }
             bool oceanModeOn = waterMat.HasProperty("_UseOceanMode") && waterMat.GetFloat("_UseOceanMode") > 0.5f;
             if (oceanModeOn || _oceanCtrl != null)
             {

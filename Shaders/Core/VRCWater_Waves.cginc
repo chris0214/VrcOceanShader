@@ -3,6 +3,7 @@
 
 #include "VRCWater_Common.cginc"
 #include "VRCWater_Interaction.cginc"
+#include "VRCWater_Weather.cginc"
 #include "../Ocean/VRCWater_Ocean.cginc"
 
 // -----------------------------------------------------------------------------
@@ -360,6 +361,15 @@ VRCWaterWaveSample VRCWater_EvaluateSurfaceWavesEx(
         refrNormalWS  = normalize(refrNormalWS  + wakeSlopeVec);
     }
 
+    // Apply to shading only. Keep buoyancy, waterline, FFT and the interaction simulation unchanged.
+    float2 weatherSlope = VRCWater_WeatherSlope(restWorldXZ, time, camDist);
+    if (dot(weatherSlope, weatherSlope) > 0.0)
+    {
+        float3 perturbation = float3(-weatherSlope.x, 0.0, -weatherSlope.y);
+        finalNormalWS = normalize(finalNormalWS + perturbation);
+        refrNormalWS = normalize(refrNormalWS + perturbation);
+    }
+
     // 3. GT-3 Open Ocean: Hybrid 16-Layer Synced Stokes+Gerstner + 3-Cascade Live TMA/Hasselmann FFT + Cnoidal Surf
     float2 oceanSlopeXZ = float2(0.0, 0.0);
     float3 macroNormalWS = N;
@@ -405,7 +415,7 @@ VRCWaterWaveSample VRCWater_EvaluateSurfaceWavesEx(
     result.macroWorldNormal = macroNormalWS;
     result.refractionNormal = refrNormalWS;
     result.distantRoughness = distantRough;
-    result.totalSlopeXZ = baseSlopeXZ + detailSlopeXZ * 0.35 + inter.slopeXZ + oceanSlopeXZ;
+    result.totalSlopeXZ = baseSlopeXZ + detailSlopeXZ * 0.35 + inter.slopeXZ + oceanSlopeXZ + weatherSlope;
     result.rippleSlopeXZ = inter.slopeXZ;
     result.rippleCurvature = inter.curvature;
     result.foamMask = inter.foamMask;

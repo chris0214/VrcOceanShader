@@ -2,11 +2,18 @@
 
 [![Unity](https://img.shields.io/badge/Unity-2022.3%20BIRP%20Forward-222?logo=unity)](https://unity.com/)
 [![VRChat](https://img.shields.io/badge/VRChat-SDK3%20PC%2FPCVR%20(VR%20SPI)-1b73e8)](https://vrchat.com/)
-[![Version](https://img.shields.io/badge/Release-v1.0.1-2b82c9)](https://github.com/chris0214/VrcOceanShader/releases)
+[![Version](https://img.shields.io/badge/Release-v1.0.2-2b82c9)](https://github.com/chris0214/VrcOceanShader/releases)
 [![License](https://img.shields.io/badge/License-MIT-38a169)](LICENSE)
 
 面向 **Unity 2022.3 LTS（Built-in Render Pipeline · Forward · Linear）+ VRChat Worlds SDK3 3.9.0 或更新版本（PC / PCVR · Single Pass Instanced）** 的开源写实水体系统。
-感谢龙娘GPT6.3Astra协助DEBUG
+
+**[v1.0.2 · 雨圈、风浪与水面反射](https://github.com/chris0214/VrcOceanShader/releases/tag/v1.0.2)**
+
+在水面材质中开启「跟随心雨 / 凛冬」，即可让雨圈、风浪和水面反射随天气变化。只有降雨会触发雨圈。
+
+泳池、湖泊和海洋支持天气联动。本次更新范围为水面，水下效果未做调整。
+
+由龙娘ChatGPT6.3Astra 协助DEBUG~爱你喵
 
 ## v1.0.1 昼夜切换与升级
 
@@ -24,11 +31,11 @@
 ## 安装方式
 
 ### 方式一：导入 `.unitypackage`（推荐）
-从 [Release 页面](https://github.com/chris0214/VrcOceanShader/releases) 下载 **`VRCWaterSystem-v1.0.1.unitypackage`**（约 5 MB，零冗余 Demo 场景），拖入 Unity 工程的 **Project** 面板或双击导入即可。
+从 [Release 页面](https://github.com/chris0214/VrcOceanShader/releases) 下载 **`VRCWaterSystem-v1.0.2.unitypackage`**（约 5 MB，零冗余 Demo 场景），拖入 Unity 工程的 **Project** 面板或双击导入即可。
 > 提示：请下载 `.unitypackage` 文件，**不要**把 `Source code (.zip)` 直接拖进 Unity；如果 Windows 拖拽无反应，请在 Unity 顶部菜单点击 **`Assets -> Import Package -> Custom Package...`** 选择该文件导入。
 
 ### 方式二：源码 / VPM 包安装
-下载源码压缩包 **`VRCWaterSystem-v1.0.1-Source.zip`**（或克隆仓库）：
+下载源码压缩包 **`VRCWaterSystem-v1.0.2-Source.zip`**（或克隆仓库）：
 - 先解压再放入 `Assets/VRCWaterSystem/`，或直接作为本地 UPM/VPM 包放到 `Packages/com.vrcwater.system/`（已内置 `package.json`）。
 
 ---

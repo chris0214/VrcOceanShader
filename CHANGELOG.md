@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.2 (2026-12-15)
+
+- Add optional weather controls for rain ripples, wind-driven waves and reflection roughness on pools, lakes and the ocean.
+- Leave the local water settings in control when weather sync is disabled. Snow alone does not create rain ripples.
+
 ## v1.0.1 (2026-12-14)
 
 - Reject invalid near-plane and placeholder depth samples when looking at submerged geometry. Limit estimated travel to the water volume and keep nearby real objects visible.
