@@ -34,16 +34,8 @@ float2 VRCWater_DropSlope(float2 p, float t, float rain)
     return (offset / radius) * (amplitude * density);
 }
 
-float2 VRCWater_WeatherSlope(float2 xz, float time, float distanceToEye)
+float2 VRCWater_ActiveWeatherSlope(float2 xz, float time, float distanceToEye, bool hasRain, bool hasSnow)
 {
-    UNITY_BRANCH
-    if (_LinkVRCWeather < 0.5 || distanceToEye >= 24.0) return 0.0;
-
-    bool hasRain = _UdonVRCRain_Params.w > 0.5;
-    bool hasSnow = _UdonVRCSnow_Params.w > 0.5;
-    UNITY_BRANCH
-    if (!hasRain && !hasSnow) return 0.0;
-
     float rain = hasRain ? saturate(_UdonVRCRain_Params.x) : 0.0;
     float2 slope = 0.0;
     UNITY_BRANCH
@@ -71,6 +63,17 @@ float2 VRCWater_WeatherSlope(float2 xz, float time, float distanceToEye)
         slope += dir * (0.032 * _WeatherWindStrength * saturate(speed / 6.0)
             * (1.0 - smoothstep(7.0, 24.0, distanceToEye)) * wave);
     }
+    return slope;
+}
+
+float2 VRCWater_WeatherSlope(float2 xz, float time, float distanceToEye)
+{
+    bool hasRain = _UdonVRCRain_Params.w > 0.5;
+    bool hasSnow = _UdonVRCSnow_Params.w > 0.5;
+    float2 slope = 0.0;
+    UNITY_BRANCH
+    if (_LinkVRCWeather >= 0.5 && distanceToEye < 24.0 && (hasRain || hasSnow))
+        slope = VRCWater_ActiveWeatherSlope(xz, time, distanceToEye, hasRain, hasSnow);
     return slope;
 }
 #endif

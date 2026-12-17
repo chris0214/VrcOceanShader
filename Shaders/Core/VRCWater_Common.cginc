@@ -6,8 +6,18 @@
 // -----------------------------------------------------------------------------
 // VR Single Pass Instanced (SPI) safe depth & GrabPass declarations
 // -----------------------------------------------------------------------------
-UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
-float4 _CameraDepthTexture_TexelSize;
+// Use an explicit texture object for GetDimensions. In single-pass instanced
+// rendering Unity's depth macros already declare an array and select the eye.
+#if defined(UNITY_SEPARATE_TEXTURE_SAMPLER) && !defined(UNITY_STEREO_INSTANCING_ENABLED) && !defined(UNITY_STEREO_MULTIVIEW_ENABLED)
+    UNITY_DECLARE_TEX2D(_CameraDepthTexture);
+    #define VRCWATER_SAMPLE_DEPTH(uv) UNITY_SAMPLE_TEX2D(_CameraDepthTexture, uv).r
+#else
+    UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+    #define VRCWATER_SAMPLE_DEPTH(uv) SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, uv)
+#endif
+#if !defined(UNITY_SEPARATE_TEXTURE_SAMPLER)
+    float4 _CameraDepthTexture_TexelSize;
+#endif
 
 UNITY_DECLARE_SCREENSPACE_TEXTURE(_VRCWaterGrabTex);
 float4 _VRCWaterGrabTex_TexelSize;
@@ -37,15 +47,29 @@ float VRCWater_RawDepthToLinearEyeDepth(float rawDepth)
 // Do not discard small *metric* distances: real hands can be very close.
 bool VRCWater_IsSkyOrMissingRawDepth(float rawDepth)
 {
-    float width = _CameraDepthTexture_TexelSize.z;
-    bool placeholder = width > 0.0 && width <= 4.0;
+    // With shadows gone Unity can bind a 16x16 grey texture while reporting
+    // the previous camera dimensions in _TexelSize. Its grey is a valid depth
+    // value for real foreground objects, so test the bound resource instead.
+    #if defined(UNITY_SEPARATE_TEXTURE_SAMPLER)
+        uint width, height;
+        #if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_STEREO_MULTIVIEW_ENABLED)
+            uint layers;
+            _CameraDepthTexture.GetDimensions(width, height, layers);
+        #else
+            _CameraDepthTexture.GetDimensions(width, height);
+        #endif
+        bool placeholder = max(width, height) <= 16u;
+    #else
+        float extent = max(_CameraDepthTexture_TexelSize.z, _CameraDepthTexture_TexelSize.w);
+        bool placeholder = extent > 0.0 && extent <= 16.0;
+    #endif
     return placeholder || !(rawDepth > 1e-6 && rawDepth < (1.0 - 1e-6));
 }
 
 float VRCWater_SampleSceneLinearEyeDepth(float2 screenUV, out bool isSkyOrMissing)
 {
     float2 stereoUV = UnityStereoTransformScreenSpaceTex(saturate(screenUV));
-    float rawDepth = SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, stereoUV);
+    float rawDepth = VRCWATER_SAMPLE_DEPTH(stereoUV);
     isSkyOrMissing = VRCWater_IsSkyOrMissingRawDepth(rawDepth);
     // Keep invalid geometry out of derivative/caustic calculations as well.
     return isSkyOrMissing ? _ProjectionParams.z : VRCWater_RawDepthToLinearEyeDepth(rawDepth);

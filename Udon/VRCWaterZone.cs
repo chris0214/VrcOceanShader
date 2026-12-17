@@ -96,11 +96,27 @@ namespace VRCWater.Udon
         [HideInInspector]
         public byte[] oceanShoalLut64;
 
-        [Tooltip("Request depth on the local VRChat screen camera independently of the sun and realtime shadows.")]
+        [Tooltip("Request local screen depth independently of shadows. Recheck every 2 seconds. Disable if another system manages camera depth.")]
         public bool requestScreenDepth = true;
+        private bool _depthStarted;
+        private bool _depthCheckPending;
 
         private void Start()
         {
+            _depthStarted = true;
+            RequestWaterDepth();
+        }
+
+        private void OnEnable()
+        {
+            if (_depthStarted) RequestWaterDepth();
+        }
+
+        // Local delayed event. Camera settings callbacks can be frequent and
+        // are not guaranteed when another script changes the depth flags.
+        public void _CheckScreenDepth()
+        {
+            _depthCheckPending = false;
             RequestWaterDepth();
         }
 
@@ -111,7 +127,13 @@ namespace VRCWater.Udon
 
         private void RequestWaterDepth()
         {
-            if (!requestScreenDepth) return;
+            if (!requestScreenDepth || !_depthStarted || !enabled || !gameObject.activeInHierarchy) return;
+            // Queue before looking up the camera so a late camera also recovers.
+            if (!_depthCheckPending)
+            {
+                _depthCheckPending = true;
+                SendCustomEventDelayedSeconds(nameof(_CheckScreenDepth), 2f);
+            }
             var screen = VRC.SDK3.Rendering.VRCCameraSettings.ScreenCamera;
             if (screen == null) return;
             DepthTextureMode current = screen.DepthTextureMode;

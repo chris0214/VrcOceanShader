@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.3 (2026-12-17)
+
+- Check the size of the GPU depth texture, including stereo arrays, to reject the 16x16 placeholder seen when directional shadows disappear. Valid close geometry keeps its measured depth.
+- Restore distance-based underwater fog using the existing volume and fallback limits when depth is unavailable. No light or sky changes are required.
+- With Request Screen Depth enabled, recheck local camera depth flags every two seconds and add only a missing depth bit. Keep other camera flags intact.
+- Initialize the weather slope on every path to avoid a Direct3D compiler warning with strict shader builds.
+
 ## v1.0.2 (2026-12-15)
 
 - Add optional weather controls for rain ripples, wind-driven waves and reflection roughness on pools, lakes and the ocean.
