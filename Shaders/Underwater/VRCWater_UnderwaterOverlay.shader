@@ -5,7 +5,8 @@ Shader "VRCWater/UnderwaterOverlay"
         [HideInInspector] [NoScaleOffset] _LakeBedMap ("Lake Bed (relative Y, coverage)", 2D) = "black" {}
         [HideInInspector] _LakeBedBounds ("Lake Bed (min XZ, inverse span, reference Y)", Vector) = (0,0,0,0)
         [HideInInspector] _LakeDepthMode ("Lake Depth (Off, Auto, Prefer Bed)", Float) = 1
-        [HideInInspector] _LakeDepthQuality ("Lake Depth High Quality", Float) = 1
+        [HideInInspector] _LakeDepthQuality ("Lake Depth (Standard, High, Ultra)", Float) = 1
+        [HideInInspector] _LakeBedSigned ("Lake Bed Includes Dry Banks", Float) = 0
         [Header(Waterline and Pool Bounds)]
         _WaterLevel ("Water Surface World Y", Float) = 0.0
         _UseGlobalWaterLevel ("Use _UdonVRCWater_WaterLevel Global", Float) = 1.0
@@ -983,19 +984,19 @@ Shader "VRCWater/UnderwaterOverlay"
                     : maxAbyss;
                 float travelDist = isSkyOrMissing ? estAbyssDist : (sceneEyeDepth * rayUnitLen);
 
-                bool bedHit = false;
+                float bedWeight = 0.0;
                 UNITY_BRANCH
                 if (underwaterMask > 0.0 && VRCWater_UseLakeBed(isSkyOrMissing))
                 {
                     float limit = length(i.worldRay);
                     if (rayDir.y > 1e-4)
                         limit = min(limit, max(0.0, surfaceY - _WorldSpaceCameraPos.y) / rayDir.y);
-                    float bedT;
-                    bedHit = VRCWater_TraceLakeBed(_WorldSpaceCameraPos, rayDir, limit, bedT);
-                    if (bedHit)
+                    float bedT, clearPath;
+                    bedWeight = VRCWater_TraceLakeBed(_WorldSpaceCameraPos, rayDir, limit, false, bedT, clearPath);
+                    if (bedWeight > 0.0)
                     {
-                        travelDist = bedT;
-                        sceneEyeDepthRaw = bedT / max(rayUnitLen, 1e-5);
+                        travelDist = lerp(travelDist, bedT, bedWeight);
+                        sceneEyeDepthRaw = travelDist / max(rayUnitLen, 1e-5);
                         isSkyRaw = false;
                     }
                 }
@@ -1003,8 +1004,8 @@ Shader "VRCWater/UnderwaterOverlay"
                 if (_UnderwaterDepthDebug > 0.5 && underwaterMask > 0.0)
                 {
                     float intensity = 0.25 + 0.75 * saturate(travelDist / 20.0);
-                    float3 marker = bedHit ? float3(0.0, 1.0, 0.18)
-                        : isSkyOrMissing ? float3(1.0, 0.16, 0.0) : float3(0.0, 0.85, 1.0);
+                    float3 marker = isSkyOrMissing ? float3(1.0, 0.16, 0.0) : float3(0.0, 0.85, 1.0);
+                    marker = lerp(marker, float3(0.0, 1.0, 0.18), bedWeight);
                     return half4(marker * intensity, underwaterMask);
                 }
 
@@ -1043,6 +1044,7 @@ Shader "VRCWater/UnderwaterOverlay"
                     rippleCurv,
                     t);
 
+                if (isSkyOrMissing) underwaterCaustics *= bedWeight;
                 float lensWet = lensWetRaw * (1.0 - underwaterMask);
 
                 // Early-out AFTER quad-coherent derivatives if pixel is pure dry air

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.4-rc.2
+
+- Store signed bank heights for terrain and mesh shorelines. Filter partial coverage and blend into fallback distances at gaps. Keep the observed water path for absorption at the trace limit.
+- Offer 1024, 2048 (default) and 4096 lake maps, showing cell spacing before baking. Reduce temporary CPU allocations during capture and packing.
+- RC.1 maps and existing materials still load. Re-bake once to capture the dry bank and enable the new resolution.
+
 ## v1.0.4-rc.1 (2026-12-18)
 
 - Bake a dedicated per-lake elevation and coverage texture from Terrain and opaque meshes in Studio. The default high setting uses 1024² texels and 48 steps. Standard uses 512² and 24 steps.

@@ -2,25 +2,33 @@
 
 [![Unity](https://img.shields.io/badge/Unity-2022.3%20BIRP%20Forward-222?logo=unity)](https://unity.com/)
 [![VRChat](https://img.shields.io/badge/VRChat-SDK3%20PC%2FPCVR%20(VR%20SPI)-1b73e8)](https://vrchat.com/)
-[![Version](https://img.shields.io/badge/Pre--release-v1.0.4--rc.1-2b82c9)](https://github.com/chris0214/VrcOceanShader/releases)
+[![Version](https://img.shields.io/badge/Pre--release-v1.0.4--rc.2-2b82c9)](https://github.com/chris0214/VrcOceanShader/releases)
 [![License](https://img.shields.io/badge/License-MIT-38a169)](LICENSE)
 
 面向 **Unity 2022.3 LTS（Built-in Render Pipeline · Forward · Linear）+ VRChat Worlds SDK3 3.9.0 或更新版本（PC / PCVR · Single Pass Instanced）** 的开源写实水体系统。
 
-**[v1.0.4-rc.1 · 湖底独立深度测试版](https://github.com/chris0214/VrcOceanShader/releases/tag/v1.0.4-rc.1)**
+**[v1.0.4-rc.2 · 大型湖泊岸线修复测试版](https://github.com/chris0214/VrcOceanShader/releases/tag/v1.0.4-rc.2)**
 
 当玩家相机没有提供有效深度时，水面和水下可以通过同一张静态湖底图估算视线穿过的水体长度。适用于夜间太阳强度降至 0 后，PCVR 浅岸发黑或近处湖底被雾遮住的情况。无需额外灯光或运行时深度相机。
 
 ### 给已有湖泊启用独立深度
 
+**从 RC.1 升级的场景请重新烘焙一次。** 旧图仍可读取，但没有记录岸上的高度。新版对跨过水面的地形与网格同时记录水上和水下高度，在两者之间插值，避免把斜岸切成一格一格的备用水深。图面边缘和局部缺失区域会平滑过渡到备用距离。
+
 1. 备份工程，覆盖导入测试版并保留原场景。打开 **VRCWater → 打开水体工坊**，选中需要处理的湖泊，进入 **调参 → 水下与效果 → 湖底独立深度**。不用重新应用预设。
-2. 保留「自动（相机优先）」和「高画质」，点 **烘焙并绑定湖底**。确认出现 1024 × 1024 的湖底图。保留水域的 Request Screen Depth 和水面材质的「使用场景深度图」。保存工程，重新构建并上传测试世界。每片湖需单独烘焙。
+2. 保留「自动（相机优先）」和「高画质」，点 **烘焙并绑定湖底**。确认出现 2048 × 2048 的湖底图。保留水域的 Request Screen Depth 和水面材质的「使用场景深度图」。保存工程，重新构建并上传测试世界。每片湖需单独烘焙。
 3. 在夜间从浅岸观察「水深热力」，近岸应有蓝黄层次。切回正常渲染，潜水近看湖底。工坊「调参 → 调试 → 显示水下深度来源」中，青色代表相机，绿色代表湖底图，橙色代表备用距离。请检查左右眼及白天效果，测试后关闭调试。
 4. 如需对照，可切到「湖底图优先」测试静态地形。该模式可能忽略玩家等动态遮挡，未命中时仍会使用有效相机深度。日常使用请切回「自动」。选择「关闭湖底图」可保留烘焙文件并恢复旧算法。
 
 未烘焙的旧场景沿用原先算法。烘焙只读取当前加载的地形和不透明网格，需要每片湖拥有独立的水面和水下材质。湖底图保存在水面材质旁边，重新烘焙会新建文件。修改地形、位置、水位、范围或画质后请重新烘焙。切换到泳池或海洋预设将解除绑定。
 
-高画质为 1024²、48 步，图约 4 MiB。标准为 512²、24 步，图约 1 MiB。两档均最多再细分 5 次。自动模式下有效的相机深度会跳过湖底求交。湖底图只记录每处最高的一层水下表面，无法重建洞穴、重叠地形、动态物体或缺失的光照。超出范围、采样无效或沿视线 32 米内未命中时仍可能使用备用距离。PCVR 实际帧耗及客户地图效果待实机测试。
+| 画质 | 湖底图 | 搜索步数上限 | 图像显存 | 1 公里湖面每格 | 5 公里湖面每格 |
+| --- | --- | --- | --- | --- | --- |
+| 标准 | 1024² | 24 | 4 MiB | 0.98 米 | 4.88 米 |
+| 高画质（默认） | 2048² | 48 | 16 MiB | 0.49 米 | 2.44 米 |
+| 极致 | 4096² | 64 | 64 MiB | 0.24 米 | 1.22 米 |
+
+工坊显示本次扫描范围和格距。烘焙另需临时内存。大湖有狭窄河道、陡岸或小平台时，建议对照极致档。三档均最多再细分 5 次。自动模式下有效的相机深度会跳过湖底求交。湖底图每处只记录一层高度，无法重建洞穴、重叠地形、动态物体或缺失的光照。沿视线最多搜索 32 米。接近上限时逐渐减弱湖底命中的影响，水面仍按已知水中路径计算吸收，避免远处突然变成浅水。没有实际交点的区域在热力图上仍可能为红色。PCVR 实际帧耗及客户地图效果待实机测试。
 
 **[v1.0.3 · 夜间水下雾修复](https://github.com/chris0214/VrcOceanShader/releases/tag/v1.0.3)**
 
@@ -50,11 +58,11 @@
 ## 安装方式
 
 ### 方式一：导入 `.unitypackage`（推荐）
-从 [Release 页面](https://github.com/chris0214/VrcOceanShader/releases) 下载 **`VRCWaterSystem-v1.0.4-rc.1.unitypackage`**（约 5 MB，零冗余 Demo 场景），拖入 Unity 工程的 **Project** 面板或双击导入即可。
+从 [Release 页面](https://github.com/chris0214/VrcOceanShader/releases) 下载 **`VRCWaterSystem-v1.0.4-rc.2.unitypackage`**（约 5 MB，零冗余 Demo 场景），拖入 Unity 工程的 **Project** 面板或双击导入即可。
 > 提示：请下载 `.unitypackage` 文件，**不要**把 `Source code (.zip)` 直接拖进 Unity；如果 Windows 拖拽无反应，请在 Unity 顶部菜单点击 **`Assets -> Import Package -> Custom Package...`** 选择该文件导入。
 
 ### 方式二：源码 / VPM 包安装
-下载源码压缩包 **`VRCWaterSystem-v1.0.4-rc.1-Source.zip`**（或克隆仓库）：
+下载源码压缩包 **`VRCWaterSystem-v1.0.4-rc.2-Source.zip`**（或克隆仓库）：
 - 先解压再放入 `Assets/VRCWaterSystem/`，或直接作为本地 UPM/VPM 包放到 `Packages/com.vrcwater.system/`（已内置 `package.json`）。
 
 ---

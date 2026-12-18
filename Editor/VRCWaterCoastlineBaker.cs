@@ -329,7 +329,7 @@ namespace VRCWater.Editor
                     }
                     continue;
                 }
-                if ((lakeBed && !(r is MeshRenderer)) || !ShouldIncludeRendererInCoastBake(r, waterY))
+                if ((lakeBed && (!(r is MeshRenderer) || r.bounds.min.y > waterY)) || !ShouldIncludeRendererInCoastBake(r, waterY))
                 {
                     hiddenRenderers.Add(r);
                 }
@@ -354,8 +354,9 @@ namespace VRCWater.Editor
                 cam.orthographic = true;
                 cam.orthographicSize = halfSpan;
                 cam.aspect = 1.0f;
-                // Start just below the surface to skip bridge decks and overhead scenery.
-                cam.nearClipPlane = lakeBed ? scanTopOffset + 0.001f : 0.2f;
+                // Keep the dry side of meshes crossing the shore. Clipping at water Y
+                // exposes the underside of closed meshes and erases the bank of open meshes.
+                cam.nearClipPlane = 0.2f;
                 cam.farClipPlane = scanTopOffset + scanBottomOffset + 10.0f;
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = new Color(waterY - 24.0f, 0f, 0f, 0f);
@@ -372,9 +373,10 @@ namespace VRCWater.Editor
 
                 RenderTexture.active = rt;
                 readTex.ReadPixels(new Rect(0, 0, safeRes, safeRes), 0, 0, false);
-                readTex.Apply(false, false);
 
-                Color[] rawPixels = readTex.GetPixels();
+                // ReadPixels already filled CPU storage. Avoid an upload and a second
+                // 256 MiB Color[] at 4096. The view is only used before readTex is destroyed.
+                var rawPixels = readTex.GetPixelData<Color>(0);
                 for (int i = 0; i < rawPixels.Length; i++)
                 {
                     if (rawPixels[i].a > 0.5f)

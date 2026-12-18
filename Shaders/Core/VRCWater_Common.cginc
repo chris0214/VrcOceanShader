@@ -107,7 +107,7 @@ struct VRCWaterDepthInfo
     float verticalDepth;     // True vertical depth below water surface (meters)
     float3 bottomWorldPos;   // Reconstructed underwater floor/wall world position
     bool depthValid;         // Measured camera depth or a valid lake bed intersection
-    bool lakeBedHit;         // The refraction tap must not replace this with missing camera depth
+    float lakeBedWeight;     // Nonzero when a static bed contributes to this sample
 };
 
 // A visible front face passed ZTest. A depth far in front of it cannot be
@@ -123,6 +123,7 @@ bool VRCWater_UsableBedDepth(float sceneZ, float waterZ)
 // The lake map is static world geometry shared by both eyes. Each eye traces
 // its own ray. A zero inverse span (including all pre-1.0.4 materials) opts out.
 sampler2D _LakeBedMap;
+float4 _LakeBedMap_TexelSize;
 float4 _LakeBedBounds;
 float _LakeDepthMode, _LakeDepthQuality;
 
@@ -135,50 +136,64 @@ bool VRCWater_UseLakeBed(bool missing)
     #endif
 }
 
+// R stores signed height relative to water Y. G stores coverage, not wetness.
+// Zero RGB in unmeasured cells premultiplies filtered height by coverage, including
+// on older maps. Undo that factor so an empty neighbour cannot raise a deep bed.
 float2 VRCWater_LakeClearance(float3 pos)
 {
     float2 uv = (pos.xz - _LakeBedBounds.xy) * _LakeBedBounds.z;
     float2 bed = tex2Dlod(_LakeBedMap, float4(saturate(uv), 0, 0)).rg;
-    bool inside = all(uv >= 0.0) && all(uv <= 1.0);
-    return float2((pos.y - _LakeBedBounds.w) - bed.r, inside ? bed.g : 0.0);
+    float edge = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
+    float coverage = bed.g * saturate(edge * _LakeBedMap_TexelSize.z);
+    return float2((pos.y - _LakeBedBounds.w) - bed.r / max(bed.g, 1e-5), coverage);
 }
 
-// Find the first above-to-below crossing. Do not extrapolate outside the
-// scan or interpolate through unmeasured samples. Limit the work at grazing angles.
-bool VRCWater_TraceLakeBed(float3 start, float3 dir, float limit, out float distanceWS)
+// Return a continuous weight for the measured distance. Track only the covered
+// segment up to the hit, not the overshoot of the coarse step past a bank.
+float VRCWater_TraceLakeBed(float3 start, float3 dir, float limit, bool fromSurface,
+    out float distanceWS, out float clearPath)
 {
     distanceWS = 0.0;
+    clearPath = 0.0;
     float2 origin = VRCWater_LakeClearance(start);
-    if (origin.y < 0.999 || origin.x < -0.001 || limit <= 0.0) return false;
+    if (origin.y <= 0.0 || limit <= 0.0) return 0.0;
+    if (origin.x <= 0.0)
+        return fromSurface ? smoothstep(0.0, 1.0, origin.y) : 0.0;
 
     bool high = _LakeDepthQuality > 0.5;
-    int steps = high ? 48 : 24;
-    float lo = 0.0, hi = 0.0, fLo = origin.x, fHi = 0.0;
+    int steps = _LakeDepthQuality > 1.5 ? 64 : (high ? 48 : 24);
+    float invSteps = rcp((float)steps);
+    float coverage = origin.y;
+    float lo = 0.0, hi = 0.0, fLo = origin.x, fHi = 0.0, coverHi = 0.0;
     bool found = false;
     [loop] for (int k = 1; k <= steps; ++k)
     {
-        float u = k * (1.0 / 24.0);
-        float t = high ? (exp2(k * (6.0 / 48.0)) - 1.0) * (1.0 / 63.0) : u * u;
+        float u = k * invSteps;
+        float t = high ? (exp2(u * 6.0) - 1.0) * (1.0 / 63.0) : u * u;
         hi = min(limit, 32.0) * t;
         float2 d = VRCWater_LakeClearance(start + dir * hi);
-        if (d.y < 0.999) break;
-        fHi = d.x;
-        if (fHi <= 0.0) { found = true; break; }
+        if (d.y <= 0.0) break;
+        if (d.x <= 0.0) { fHi = d.x; coverHi = d.y; found = true; break; }
+        coverage = min(coverage, d.y);
         lo = hi;
-        fLo = fHi;
+        fLo = d.x;
     }
-    if (!found) return false;
+    // Even if the bed is out of reach, the covered segment is water. Preserve
+    // that lower bound for absorption without inventing a position for caustics.
+    clearPath = lo * smoothstep(0.0, 1.0, coverage);
+    if (!found) return 0.0;
 
     [loop] for (int j = 0; j < 5; ++j)
     {
         float mid = 0.5 * (lo + hi);
         float2 d = VRCWater_LakeClearance(start + dir * mid);
-        if (d.y < 0.999) return false;
-        if (d.x > 0.0) { lo = mid; fLo = d.x; }
-        else { hi = mid; fHi = d.x; }
+        if (d.y <= 0.0) return 0.0;
+        if (d.x > 0.0) { lo = mid; fLo = d.x; coverage = min(coverage, d.y); }
+        else { hi = mid; fHi = d.x; coverHi = d.y; }
     }
     distanceWS = lerp(lo, hi, saturate(fLo / max(1e-6, fLo - fHi)));
-    return true;
+    float fade = 1.0 - smoothstep(28.0, 32.0, distanceWS);
+    return smoothstep(0.0, 1.0, min(coverage, coverHi)) * fade;
 }
 
 VRCWaterDepthInfo VRCWater_EvaluateDepthInfo(
@@ -217,21 +232,6 @@ VRCWaterDepthInfo VRCWater_EvaluateDepthInfo(
         }
     }
 
-    UNITY_BRANCH
-    if ((useSceneDepth || _LakeDepthMode > 1.5) && VRCWater_UseLakeBed(!info.depthValid))
-    {
-        float path;
-        if (VRCWater_TraceLakeBed(waterWorldPos, rayDir, 32.0, path))
-        {
-            info.lakeBedHit = true;
-            info.depthValid = true;
-            info.sceneEyeDepth = info.waterEyeDepth * (1.0 + path / max(rayLen, 1e-5));
-            info.opticalDepth = min(path, maxDepthClamp);
-            info.verticalDepth = min(max(0.0, -rayDir.y * path), maxDepthClamp);
-            info.bottomWorldPos = waterWorldPos + rayDir * path;
-        }
-    }
-
     if (!info.depthValid)
     {
         // Safe fallback when depth buffer is unavailable or viewing open sky/far plane
@@ -240,6 +240,32 @@ VRCWaterDepthInfo VRCWater_EvaluateDepthInfo(
         info.opticalDepth = safeFallback;
         info.verticalDepth = safeFallback;
         info.bottomWorldPos = waterWorldPos + rayDir * safeFallback;
+    }
+
+    UNITY_BRANCH
+    if ((useSceneDepth || _LakeDepthMode > 1.5) && VRCWater_UseLakeBed(!info.depthValid))
+    {
+        float path, clearPath;
+        float w = VRCWater_TraceLakeBed(waterWorldPos, rayDir, 32.0, true, path, clearPath);
+        if (!info.depthValid && clearPath > 8.0)
+        {
+            // A long ray must not flip from deep absorption to the shallow near-shore
+            // fallback as soon as the last step can no longer reach the floor.
+            float lowerBound = min(clearPath, maxDepthClamp);
+            float farPath = lerp(info.opticalDepth, max(info.opticalDepth, lowerBound), smoothstep(8.0, 24.0, clearPath));
+            info.opticalDepth = farPath;
+            info.sceneEyeDepth = info.waterEyeDepth * (1.0 + farPath / max(rayLen, 1e-5));
+        }
+        if (w > 0.0)
+        {
+            info.lakeBedWeight = w;
+            info.depthValid = true;
+            float hitDepth = info.waterEyeDepth * (1.0 + path / max(rayLen, 1e-5));
+            info.sceneEyeDepth = lerp(info.sceneEyeDepth, hitDepth, w);
+            info.opticalDepth = lerp(info.opticalDepth, min(path, maxDepthClamp), w);
+            info.verticalDepth = lerp(info.verticalDepth, min(max(0.0, -rayDir.y * path), maxDepthClamp), w);
+            info.bottomWorldPos = lerp(info.bottomWorldPos, waterWorldPos + rayDir * path, w);
+        }
     }
 
     return info;

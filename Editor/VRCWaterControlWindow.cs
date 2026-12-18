@@ -61,7 +61,7 @@ namespace VRCWater.Editor
         private bool _foldBuoyancy = true;
         private bool _foldLakeDepth = true;
         private Material _lakeTarget;
-        private bool _lakeHigh = true;
+        private int _lakeQuality = 1;
         private bool _foldUnderwater = true;
         private bool _foldLens = true;
         private bool _foldWetAndSteam = false;
@@ -2165,16 +2165,23 @@ namespace VRCWater.Editor
                     if (_lakeTarget != surface)
                     {
                         _lakeTarget = surface;
-                        _lakeHigh = surface.GetFloat(VRCWaterLakeDepth.Quality) > 0.5f;
+                        _lakeQuality = Mathf.Clamp(Mathf.RoundToInt(surface.GetFloat(VRCWaterLakeDepth.Quality)), 0, 2);
                     }
-                    _lakeHigh = EditorGUILayout.Popup("烘焙画质", _lakeHigh ? 1 : 0,
-                        new[] { "标准 · 512 / 24 步", "高画质 · 1024 / 48 步" }) == 1;
+                    _lakeQuality = EditorGUILayout.Popup("烘焙画质", _lakeQuality,
+                        new[] { "标准 · 1024 / 4 MiB", "高画质 · 2048 / 16 MiB", "极致 · 4096 / 64 MiB" });
+                    int size = VRCWaterLakeDepth.Resolution(_lakeQuality);
+                    float span = 1f / VRCWaterLakeDepth.Projection(_waterRenderer.bounds).z;
+                    EditorGUILayout.LabelField($"扫描宽度 {span:F0} 米，每格约 {span / size:F2} 米");
+                    if (ready && surface.GetFloat(VRCWaterLakeDepth.SignedBed) < 0.5f)
+                        EditorGUILayout.HelpBox("当前使用旧版湖底图。请重新烘焙以补全岸线两侧的高度。", MessageType.Warning);
+                    else if (ready && map.width != size)
+                        EditorGUILayout.HelpBox("画质将在重新烘焙后生效。", MessageType.Info);
                     if (GUILayout.Button(ready ? "重新烘焙并绑定湖底" : "烘焙并绑定湖底", GUILayout.Height(26f)))
                     {
                         try
                         {
                             EditorUtility.DisplayProgressBar("VRCWater", "正在扫描湖底并绑定材质…", 0.5f);
-                            var result = VRCWaterLakeDepth.Bake(GetCurrentRigSnapshot(), _lakeHigh, out string error);
+                            var result = VRCWaterLakeDepth.Bake(GetCurrentRigSnapshot(), _lakeQuality, out string error);
                             if (result == null) EditorUtility.DisplayDialog("湖底烘焙", error, "知道了");
                             else
                             {

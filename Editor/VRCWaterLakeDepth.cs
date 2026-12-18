@@ -11,11 +11,13 @@ namespace VRCWater.Editor
         internal const string BoundsId = "_LakeBedBounds";
         internal const string Mode = "_LakeDepthMode";
         internal const string Quality = "_LakeDepthQuality";
+        internal const string SignedBed = "_LakeBedSigned";
+        internal static int Resolution(int tier) => 1024 << Mathf.Clamp(tier, 0, 2);
 
         internal static bool Supports(Material m)
         {
             return m != null && m.HasProperty(Map) && m.HasProperty(BoundsId)
-                && m.HasProperty(Mode) && m.HasProperty(Quality);
+                && m.HasProperty(Mode) && m.HasProperty(Quality) && m.HasProperty(SignedBed);
         }
 
         internal static Vector4 Projection(Bounds b)
@@ -30,6 +32,7 @@ namespace VRCWater.Editor
             if (!Supports(m) || (m.GetTexture(Map) == null && m.GetVector(BoundsId) == Vector4.zero)) return;
             m.SetTexture(Map, null);
             m.SetVector(BoundsId, Vector4.zero);
+            m.SetFloat(SignedBed, 0f);
         }
 
         internal static void Sync(Material surface, Material volume)
@@ -40,6 +43,7 @@ namespace VRCWater.Editor
             volume.SetVector(BoundsId, surface.GetVector(BoundsId));
             volume.SetFloat(Mode, surface.GetFloat(Mode));
             volume.SetFloat(Quality, surface.GetFloat(Quality));
+            volume.SetFloat(SignedBed, surface.GetFloat(SignedBed));
         }
 
         static bool IsShared(DiscoveredWaterRig rig, Material surface, Material volume)
@@ -61,6 +65,11 @@ namespace VRCWater.Editor
         // Called only on an explicit authoring action. Rebuilding creates a new asset
         // so Undo and any older scene referencing a previous bake keep their data.
         public static Texture2D Bake(DiscoveredWaterRig rig, bool highQuality, out string error)
+        {
+            return Bake(rig, highQuality ? 1 : 0, out error);
+        }
+
+        public static Texture2D Bake(DiscoveredWaterRig rig, int tier, out string error)
         {
             error = null;
             if (EditorApplication.isPlayingOrWillChangePlaymode || rig == null || !rig.IsValid ||
@@ -91,25 +100,26 @@ namespace VRCWater.Editor
 
             Bounds b = rig.waterRenderer.bounds;
             Vector4 bounds = Projection(b);
-            int size = highQuality ? 1024 : 512;
+            tier = Mathf.Clamp(tier, 0, 2);
+            int size = Resolution(tier);
+            float top = Mathf.Max(2f, 2f / (bounds.z * size)) + 0.2f;
             var center = new Vector2(b.center.x, b.center.z);
-            if (!VRCWaterCoastlineBaker.ScanLiveSceneHeightGrid(center, 1f / bounds.z, bounds.w, size, 1f, 40f,
+            if (!VRCWaterCoastlineBaker.ScanLiveSceneHeightGrid(center, 1f / bounds.z, bounds.w, size, top, 40f,
                 out float[] heights, out bool[] valid, out _, out _, true))
             {
                 error = "湖底扫描失败，请检查 Console。已保留原来的设置。";
                 return null;
             }
 
-            // Relative height preserves precision on high-altitude maps. Green is
-            // coverage, keeping an empty scan distinct from a flat lake at Y = 0.
-            var pixels = new Color[size * size];
+            // A dry bank is a valid measurement. Only actual holes have zero coverage.
+            // Still refuse a scan with no submerged samples so it cannot replace a good bake.
             int hits = 0;
-            for (int i = 0; i < pixels.Length; ++i)
+            for (int i = 0; i < heights.Length; ++i)
             {
                 float y = heights[i] - bounds.w;
-                if (!valid[i] || !(y < 0f && y >= -65504f)) continue;
-                pixels[i] = new Color(y, 1f, 0f, 0f);
-                ++hits;
+                if (!valid[i] || !(Mathf.Abs(y) <= 65504f)) valid[i] = false;
+                else if (y < 0f) ++hits;
+                heights[i] = y;
             }
             if (hits == 0)
             {
@@ -127,7 +137,19 @@ namespace VRCWater.Editor
             };
             try
             {
-                map.SetPixels(pixels);
+                // All supported resolutions are multiples of 32. Pack in strips to
+                // avoid a full-resolution, four-channel staging buffer in the editor.
+                const int rows = 32;
+                var strip = new Color[size * rows];
+                for (int row = 0; row < size; row += rows)
+                {
+                    for (int j = 0; j < strip.Length; ++j)
+                    {
+                        int i = row * size + j;
+                        strip[j] = valid[i] ? new Color(heights[i], 1f, 0f, 0f) : Color.clear;
+                    }
+                    map.SetPixels(0, row, size, rows, strip);
+                }
                 map.Apply(false, true);
                 AssetDatabase.CreateAsset(map, path);
                 if (!AssetDatabase.Contains(map))
@@ -140,7 +162,8 @@ namespace VRCWater.Editor
                 if (volume != null) Undo.RecordObject(volume, "Bake Lake Depth");
                 surface.SetTexture(Map, map);
                 surface.SetVector(BoundsId, bounds);
-                surface.SetFloat(Quality, highQuality ? 1f : 0f);
+                surface.SetFloat(Quality, tier);
+                surface.SetFloat(SignedBed, 1f);
                 Sync(surface, volume);
                 EditorUtility.SetDirty(surface);
                 AssetDatabase.SaveAssetIfDirty(surface);
