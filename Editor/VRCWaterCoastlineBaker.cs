@@ -233,7 +233,7 @@ namespace VRCWater.Editor
         /// 2. Filtered offscreen orthographic GPU VRCWater/Internal/CoastBakeHeight pass across ALL solid scene Meshes
         ///    (islands, rocks, cliffs, breakwaters, arches, submerged sandbars) taking max(terrainY, meshY)!
         /// </summary>
-        private static bool ScanLiveSceneHeightGrid(
+        internal static bool ScanLiveSceneHeightGrid(
             Vector2 centerXZ,
             float spanMeters,
             float waterY,
@@ -243,7 +243,8 @@ namespace VRCWater.Editor
             out float[] heightGrid,
             out bool[] hitValid,
             out int terrainHitCount,
-            out int meshHitCount)
+            out int meshHitCount,
+            bool lakeBed = false)
         {
             heightGrid = new float[safeRes * safeRes];
             hitValid = new bool[safeRes * safeRes];
@@ -278,6 +279,8 @@ namespace VRCWater.Editor
                 {
                     Terrain t = activeTerrains[ti];
                     if (t == null || !t.gameObject.activeInHierarchy || t.terrainData == null) continue;
+                    if (lakeBed && (!t.drawHeightmap || t.gameObject.layer == 4)) continue;
+                    int holes = lakeBed ? t.terrainData.holesResolution : 0;
                     Vector3 tPos = t.transform.position;
                     Vector3 tSize = t.terrainData.size;
                     float tMaxX = tPos.x + tSize.x;
@@ -292,6 +295,9 @@ namespace VRCWater.Editor
                         {
                             float wx = minX + ((ix + 0.5f) * invRes) * spanMeters;
                             if (wx < tPos.x || wx > tMaxX) continue;
+                            if (holes > 0 && t.terrainData.IsHole(
+                                Mathf.Clamp((int)((wx - tPos.x) / tSize.x * holes), 0, holes - 1),
+                                Mathf.Clamp((int)((wz - tPos.z) / tSize.z * holes), 0, holes - 1))) continue;
                             float ty = t.SampleHeight(new Vector3(wx, 0f, wz)) + tPos.y;
                             int idx = row + ix;
                             if (!hitValid[idx] || ty > heightGrid[idx])
@@ -303,11 +309,7 @@ namespace VRCWater.Editor
                         }
                     }
 
-                    if (t.drawHeightmap)
-                    {
-                        t.drawHeightmap = false;
-                        toggledTerrains.Add(t);
-                    }
+                    if (t.drawHeightmap) toggledTerrains.Add(t);
                 }
             }
 
@@ -321,16 +323,14 @@ namespace VRCWater.Editor
                 if (r == null) continue;
                 if (!r.enabled)
                 {
-                    if (r.gameObject.activeInHierarchy && r.name.StartsWith("FluxObstacleProxy_"))
+                    if (!lakeBed && r.gameObject.activeInHierarchy && r.name.StartsWith("FluxObstacleProxy_"))
                     {
-                        r.enabled = true;
                         tempEnabledProxies.Add(r);
                     }
                     continue;
                 }
-                if (!ShouldIncludeRendererInCoastBake(r, waterY))
+                if ((lakeBed && !(r is MeshRenderer)) || !ShouldIncludeRendererInCoastBake(r, waterY))
                 {
-                    r.enabled = false;
                     hiddenRenderers.Add(r);
                 }
             }
@@ -347,11 +347,15 @@ namespace VRCWater.Editor
 
             try
             {
+                foreach (Terrain terrain in toggledTerrains) terrain.drawHeightmap = false;
+                foreach (Renderer hidden in hiddenRenderers) hidden.enabled = false;
+                foreach (Renderer proxy in tempEnabledProxies) proxy.enabled = true;
                 Camera cam = camGO.AddComponent<Camera>();
                 cam.orthographic = true;
                 cam.orthographicSize = halfSpan;
                 cam.aspect = 1.0f;
-                cam.nearClipPlane = 0.2f;
+                // Start just below the surface to skip bridge decks and overhead scenery.
+                cam.nearClipPlane = lakeBed ? scanTopOffset + 0.001f : 0.2f;
                 cam.farClipPlane = scanTopOffset + scanBottomOffset + 10.0f;
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = new Color(waterY - 24.0f, 0f, 0f, 0f);

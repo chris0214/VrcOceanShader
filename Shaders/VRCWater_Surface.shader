@@ -2,6 +2,10 @@ Shader "VRCWater/Surface"
 {
     Properties
     {
+        [HideInInspector] [NoScaleOffset] _LakeBedMap ("Lake Bed (relative Y, coverage)", 2D) = "black" {}
+        [HideInInspector] _LakeBedBounds ("Lake Bed (min XZ, inverse span, reference Y)", Vector) = (0,0,0,0)
+        [HideInInspector] _LakeDepthMode ("Lake Depth (Off, Auto, Prefer Bed)", Float) = 1
+        [HideInInspector] _LakeDepthQuality ("Lake Depth High Quality", Float) = 1
         [Header(Depth and Pure H2O Beer Lambert Optics)]
         [Toggle(_USE_SCENE_DEPTH)] _UseSceneDepth ("Use Scene Depth Texture", Float) = 1
         _AbsorptionColor ("Pure Water 1m Transmittance", Color) = (0.38, 0.75, 0.83, 1)

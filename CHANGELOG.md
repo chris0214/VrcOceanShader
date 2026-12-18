@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.4-rc.1 (2026-12-18)
+
+- Bake a dedicated per-lake elevation and coverage texture from Terrain and opaque meshes in Studio. The default high setting uses 1024² texels and 48 steps. Standard uses 512² and 24 steps.
+- Trace the static bed from the surface or each submerged eye when camera depth is unavailable. Auto preserves valid camera depth. Green in the underwater diagnostic indicates a bed hit.
+- Keep unbaked scenes, serialized object references, Udon, weather and lighting unchanged. Rebuild the map after moving the lake or editing its bed. This preview needs PCVR field testing.
+
 ## v1.0.3 (2026-12-17)
 
 - Check the size of the GPU depth texture, including stereo arrays, to reject the 16x16 placeholder seen when directional shadows disappear. Valid close geometry keeps its measured depth.

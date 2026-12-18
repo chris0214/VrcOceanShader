@@ -106,7 +106,8 @@ struct VRCWaterDepthInfo
     float opticalDepth;      // True 3D ray travel distance inside water (meters)
     float verticalDepth;     // True vertical depth below water surface (meters)
     float3 bottomWorldPos;   // Reconstructed underwater floor/wall world position
-    bool depthValid;         // False if depth texture is missing or hits skybox
+    bool depthValid;         // Measured camera depth or a valid lake bed intersection
+    bool lakeBedHit;         // The refraction tap must not replace this with missing camera depth
 };
 
 // A visible front face passed ZTest. A depth far in front of it cannot be
@@ -117,6 +118,67 @@ bool VRCWater_UsableBedDepth(float sceneZ, float waterZ)
     float tolerance = max(0.01, waterZ * 0.0001);
     return sceneZ > _ProjectionParams.y && sceneZ <= _ProjectionParams.z
         && sceneZ >= waterZ - tolerance;
+}
+
+// The lake map is static world geometry shared by both eyes. Each eye traces
+// its own ray. A zero inverse span (including all pre-1.0.4 materials) opts out.
+sampler2D _LakeBedMap;
+float4 _LakeBedBounds;
+float _LakeDepthMode, _LakeDepthQuality;
+
+bool VRCWater_UseLakeBed(bool missing)
+{
+    #if defined(_USE_OCEAN_MODE)
+        return false;
+    #else
+        return _LakeBedBounds.z > 0.0 && _LakeDepthMode > 0.5 && (missing || _LakeDepthMode > 1.5);
+    #endif
+}
+
+float2 VRCWater_LakeClearance(float3 pos)
+{
+    float2 uv = (pos.xz - _LakeBedBounds.xy) * _LakeBedBounds.z;
+    float2 bed = tex2Dlod(_LakeBedMap, float4(saturate(uv), 0, 0)).rg;
+    bool inside = all(uv >= 0.0) && all(uv <= 1.0);
+    return float2((pos.y - _LakeBedBounds.w) - bed.r, inside ? bed.g : 0.0);
+}
+
+// Find the first above-to-below crossing. Do not extrapolate outside the
+// scan or interpolate through unmeasured samples. Limit the work at grazing angles.
+bool VRCWater_TraceLakeBed(float3 start, float3 dir, float limit, out float distanceWS)
+{
+    distanceWS = 0.0;
+    float2 origin = VRCWater_LakeClearance(start);
+    if (origin.y < 0.999 || origin.x < -0.001 || limit <= 0.0) return false;
+
+    bool high = _LakeDepthQuality > 0.5;
+    int steps = high ? 48 : 24;
+    float lo = 0.0, hi = 0.0, fLo = origin.x, fHi = 0.0;
+    bool found = false;
+    [loop] for (int k = 1; k <= steps; ++k)
+    {
+        float u = k * (1.0 / 24.0);
+        float t = high ? (exp2(k * (6.0 / 48.0)) - 1.0) * (1.0 / 63.0) : u * u;
+        hi = min(limit, 32.0) * t;
+        float2 d = VRCWater_LakeClearance(start + dir * hi);
+        if (d.y < 0.999) break;
+        fHi = d.x;
+        if (fHi <= 0.0) { found = true; break; }
+        lo = hi;
+        fLo = fHi;
+    }
+    if (!found) return false;
+
+    [loop] for (int j = 0; j < 5; ++j)
+    {
+        float mid = 0.5 * (lo + hi);
+        float2 d = VRCWater_LakeClearance(start + dir * mid);
+        if (d.y < 0.999) return false;
+        if (d.x > 0.0) { lo = mid; fLo = d.x; }
+        else { hi = mid; fHi = d.x; }
+    }
+    distanceWS = lerp(lo, hi, saturate(fLo / max(1e-6, fLo - fHi)));
+    return true;
 }
 
 VRCWaterDepthInfo VRCWater_EvaluateDepthInfo(
@@ -152,6 +214,21 @@ VRCWaterDepthInfo VRCWater_EvaluateDepthInfo(
             info.bottomWorldPos = _WorldSpaceCameraPos + worldRay * rayScale;
             info.opticalDepth = min(rayLen * (eyeDelta / info.waterEyeDepth), maxDepthClamp);
             info.verticalDepth = min(max(0.0, waterWorldPos.y - info.bottomWorldPos.y), maxDepthClamp);
+        }
+    }
+
+    UNITY_BRANCH
+    if ((useSceneDepth || _LakeDepthMode > 1.5) && VRCWater_UseLakeBed(!info.depthValid))
+    {
+        float path;
+        if (VRCWater_TraceLakeBed(waterWorldPos, rayDir, 32.0, path))
+        {
+            info.lakeBedHit = true;
+            info.depthValid = true;
+            info.sceneEyeDepth = info.waterEyeDepth * (1.0 + path / max(rayLen, 1e-5));
+            info.opticalDepth = min(path, maxDepthClamp);
+            info.verticalDepth = min(max(0.0, -rayDir.y * path), maxDepthClamp);
+            info.bottomWorldPos = waterWorldPos + rayDir * path;
         }
     }
 

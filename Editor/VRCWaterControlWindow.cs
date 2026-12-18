@@ -59,6 +59,9 @@ namespace VRCWater.Editor
         private bool _foldOceanFft = false;
         private bool _foldOceanCoast = false;
         private bool _foldBuoyancy = true;
+        private bool _foldLakeDepth = true;
+        private Material _lakeTarget;
+        private bool _lakeHigh = true;
         private bool _foldUnderwater = true;
         private bool _foldLens = true;
         private bool _foldWetAndSteam = false;
@@ -1228,6 +1231,7 @@ namespace VRCWater.Editor
             if (EditorGUI.EndChangeCheck())
             {
                 Undo.RecordObject(waterMat, "Toggle Ocean Mode");
+                if (nextOcean) VRCWaterLakeDepth.Clear(waterMat);
                 waterMat.SetFloat("_UseOceanMode", nextOcean ? 1.0f : 0.0f);
                 if (nextOcean) waterMat.EnableKeyword("_USE_OCEAN_MODE");
                 else waterMat.DisableKeyword("_USE_OCEAN_MODE");
@@ -1235,6 +1239,7 @@ namespace VRCWater.Editor
                 if (underMat != null && underMat.HasProperty("_UseOceanMode"))
                 {
                     Undo.RecordObject(underMat, "Sync Underwater Ocean Mode");
+                    if (nextOcean) VRCWaterLakeDepth.Clear(underMat);
                     underMat.SetFloat("_UseOceanMode", nextOcean ? 1.0f : 0.0f);
                     if (nextOcean) underMat.EnableKeyword("_USE_OCEAN_MODE");
                     else underMat.DisableKeyword("_USE_OCEAN_MODE");
@@ -2110,8 +2115,83 @@ namespace VRCWater.Editor
         }
 
         // ---- SUB-TAB 3: UNDERWATER, LENS, WETNESS, STEAM, ACCESSORIES & AUDIO ----
+        private void DrawLakeDepth(Material surface, Material volume)
+        {
+            if (!VRCWaterLakeDepth.Supports(surface) || IsActiveOceanRig(surface)) return;
+            bool baked = surface.GetVector(VRCWaterLakeDepth.BoundsId).z > 0f;
+            if (!baked && (_waterZone != null ? _waterZone.waterMode != 1 : !IsActiveLakeRig(surface))) return;
+            _foldLakeDepth = DrawSectionHeader(_foldLakeDepth, "湖底独立深度");
+            if (!_foldLakeDepth) return;
+            BeginSectionBody();
+            var map = surface.GetTexture(VRCWaterLakeDepth.Map);
+            bool ready = baked && map != null;
+            int mode = Mathf.Clamp(Mathf.RoundToInt(surface.GetFloat(VRCWaterLakeDepth.Mode)), 0, 2);
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+            {
+                int next = EditorGUILayout.Popup("深度来源", mode, new[] { "关闭湖底图", "自动（相机优先）", "湖底图优先（排查用）" });
+                if (next != mode)
+                {
+                    Undo.RecordObject(surface, "Change Lake Depth");
+                    surface.SetFloat(VRCWaterLakeDepth.Mode, next);
+                    EditorUtility.SetDirty(surface);
+                    if (VRCWaterLakeDepth.Supports(volume))
+                    {
+                        Undo.RecordObject(volume, "Change Lake Depth");
+                        volume.SetFloat(VRCWaterLakeDepth.Mode, next);
+                        EditorUtility.SetDirty(volume);
+                    }
+                    SceneView.RepaintAll();
+                    mode = next;
+                }
+                if (!ready)
+                    EditorGUILayout.HelpBox("未绑定湖底图，保持原有渲染。烘焙会扫描当前场景中的地形和不透明网格。移动湖面或修改湖底后请重新烘焙。", MessageType.Info);
+                else
+                {
+                    using (new EditorGUI.DisabledScope(true))
+                        EditorGUILayout.ObjectField("已绑定湖底图", map, typeof(Texture2D), false);
+                    Vector4 expected = VRCWaterLakeDepth.Projection(_waterRenderer.bounds);
+                    if (surface.GetVector(VRCWaterLakeDepth.BoundsId) != expected ||
+                        (VRCWaterLakeDepth.Supports(volume) && volume.GetTexture(VRCWaterLakeDepth.Map) != map))
+                        EditorGUILayout.HelpBox("湖面位置、范围或水下绑定已变化。请重新烘焙。", MessageType.Warning);
+                    else
+                        EditorGUILayout.HelpBox("已绑定 " + map.width + " × " + map.height + "。修改湖底后请重新烘焙。新图保存在水面材质旁，旧图不会被覆盖。", MessageType.Info);
+                }
+                if (mode == 2)
+                    EditorGUILayout.HelpBox("优先使用静态湖底，可能忽略玩家和移动物体。测试完请切回自动。", MessageType.Warning);
+                if (mode == 1 && !surface.IsKeywordEnabled("_USE_SCENE_DEPTH"))
+                    EditorGUILayout.HelpBox("水面材质关闭了场景深度。请开启「使用场景深度图」以启用水面自动模式。", MessageType.Warning);
+                if (mode != 0)
+                {
+                    if (_lakeTarget != surface)
+                    {
+                        _lakeTarget = surface;
+                        _lakeHigh = surface.GetFloat(VRCWaterLakeDepth.Quality) > 0.5f;
+                    }
+                    _lakeHigh = EditorGUILayout.Popup("烘焙画质", _lakeHigh ? 1 : 0,
+                        new[] { "标准 · 512 / 24 步", "高画质 · 1024 / 48 步" }) == 1;
+                    if (GUILayout.Button(ready ? "重新烘焙并绑定湖底" : "烘焙并绑定湖底", GUILayout.Height(26f)))
+                    {
+                        try
+                        {
+                            EditorUtility.DisplayProgressBar("VRCWater", "正在扫描湖底并绑定材质…", 0.5f);
+                            var result = VRCWaterLakeDepth.Bake(GetCurrentRigSnapshot(), _lakeHigh, out string error);
+                            if (result == null) EditorUtility.DisplayDialog("湖底烘焙", error, "知道了");
+                            else
+                            {
+                                EditorGUIUtility.PingObject(result);
+                                SceneView.RepaintAll();
+                            }
+                        }
+                        finally { EditorUtility.ClearProgressBar(); }
+                    }
+                }
+            }
+            EndSectionBody();
+        }
+
         private void DrawSubTabUnderwaterAndEffects(Material waterMat, Material underMat)
         {
+            DrawLakeDepth(waterMat, underMat);
             if (underMat != null)
             {
                 _foldUnderwater = DrawSectionHeader(_foldUnderwater, "水下光学与丁达尔光束");
@@ -2420,7 +2500,7 @@ namespace VRCWater.Editor
                     SceneView.RepaintAll();
                 }
                 if (nextDepth)
-                    EditorGUILayout.HelpBox("潜入水中看水底。蓝绿色表示读取到场景深度，橙色表示使用备用距离。测试后请关闭。", MessageType.Info);
+                    EditorGUILayout.HelpBox("潜入水中看水底。青色表示相机深度，绿色表示命中湖底图，橙色表示使用备用距离。测试后请关闭。", MessageType.Info);
             }
             int curMode = waterMat.HasProperty("_DebugView") ? Mathf.Clamp(Mathf.RoundToInt(waterMat.GetFloat("_DebugView")), 0, 7) : 0;
             int nextMode = GUILayout.SelectionGrid(curMode, DebugModeLabels, 4, GUILayout.Height(46));

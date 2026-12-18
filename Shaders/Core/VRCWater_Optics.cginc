@@ -482,7 +482,8 @@ VRCWaterRefractionResult VRCWater_SampleRefraction(
     float validMask = 1.0;
     VRCWaterDepthInfo finalDepth = baseDepth;
 
-    if (useSceneDepth)
+    // Keep the lake intersection and its refraction offset together.
+    if (useSceneDepth && !baseDepth.lakeBedHit)
     {
         bool candSky = false;
         float candEyeDepth = VRCWater_SampleSceneLinearEyeDepth(candUV, candSky);

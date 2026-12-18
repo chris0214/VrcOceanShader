@@ -466,6 +466,7 @@ namespace VRCWater.Editor
         private static void ResetLakeOverridesForIndoor(Material mat)
         {
             ResetOceanOverrides(mat);
+            VRCWaterLakeDepth.Clear(mat);
             mat.SetFloat("_UsePlanarReflection", 0.0f);
             mat.DisableKeyword(PlanarReflectionKeyword);
             mat.SetFloat("_PlanarReflectionBlend", 0.0f);
@@ -486,6 +487,7 @@ namespace VRCWater.Editor
 
         public static void ApplyDeepOceanPreset(Material mat)
         {
+            VRCWaterLakeDepth.Clear(mat);
             // GT-3 Photorealistic Ultra-HD Deep Pacific Ocean (Jerlov IB):
             // 3-Cascade live TMA/Hasselmann FFT + 1024^2 Phillips capillary-gravity detail + diamond GGX sun glitter!
             mat.SetColor("_AbsorptionColor", new Color(0.20f, 0.66f, 0.80f, 1f));

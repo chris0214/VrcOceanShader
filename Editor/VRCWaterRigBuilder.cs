@@ -1350,6 +1350,8 @@ namespace VRCWater.Editor
         {
             if (waterMat == null || underMat == null) return;
 
+            VRCWaterLakeDepth.Sync(waterMat, underMat);
+
             bool isOcean = forceOceanMode.HasValue
                 ? forceOceanMode.Value
                 : (waterMat.HasProperty("_UseOceanMode") && waterMat.GetFloat("_UseOceanMode") > 0.5f);
